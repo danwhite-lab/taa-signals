@@ -37,7 +37,7 @@ export function completePreview(value: unknown): boolean {
   if (!completeToday(value) || !object(value) || !array(value.previews) || !array(value.signals)
       || value.previews.length !== value.signals.length) return false;
   return value.previews.every(row => object(row) && !row.error_code &&
-    (["always_held", "daily_signals"].includes(String(row.kind)) ||
+    (["always_held", "daily_signals", "no_preview"].includes(String(row.kind)) ||
      (array(row.allocation_display) && row.allocation_display.length > 0 && typeof row.price_as_of === "string")));
 }
 

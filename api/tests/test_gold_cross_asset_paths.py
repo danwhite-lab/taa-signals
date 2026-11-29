@@ -47,6 +47,40 @@ def test_gold_rules_and_selectors(histories):
             assert label in {model["label"] for model in client.get(path, headers=AUTH).json()["models"]}
 
 
+@pytest.mark.parametrize('label',['Gold Cross-Asset','Gold Cross-Asset Israel'])
+@pytest.mark.parametrize('risk_off',[False,True])
+def test_today_gold_preview_is_complete_and_keeps_official_signal(histories,monkeypatch,label,risk_off):
+    prices,_=histories
+    clock=pd.Timestamp('2025-07-10',tz='UTC')
+    if risk_off:
+        prices.loc['2025-07-01':,'IEF']=100.
+    prices[TACHLIT_HEDGED_GOLD_ASSET]=prices.GLD/100
+    prices['GOLD_CASH_IL']=1.
+    monkeypatch.setattr(today,'utc_now',lambda:clock)
+    monkeypatch.setattr(signals,'load_inputs',lambda definition: (prices.loc[:,list(definition.model_class.data_assets)],pd.DataFrame(),[]))
+    monkeypatch.setattr(private_api,'portfolios',lambda _: [{'is_default':True,'payload':{
+        'name':'Preview fixture','sleeves':[{'model':label,'weight':100}]}}])
+    monkeypatch.setattr(private_api,'workspace',lambda _: {'payload':{}})
+    today.RESULTS.warm.clear()
+    official=client.get('/api/today?preview=false',headers=AUTH).json()
+    response=client.get('/api/today?preview=true',headers=AUTH)
+    assert response.status_code==200,response.text
+    result=response.json()
+    assert result['signals']==official['signals']
+    assert result['monthly_action']==official['monthly_action']
+    assert result['signals'][0]['regime']=='risk-on'
+    assert result['signals'][0]['status_code']=='ok'
+    preview=result['previews'][0]
+    assert preview['reason'] is None and preview['kind'] is None and preview['error_code'] is None
+    assert preview['price_as_of']=='2025-07-10'
+    assert preview['allocation_display']
+    assert preview['change']==('yes' if risk_off else 'no')
+    selected=definition_for_label(label).model_class.execution_assets[1 if risk_off else 0]
+    assert result['public_sleeves'][0]['preview']['weights']=={selected:1.}
+    if label.endswith('Israel'):
+        assert preview['allocation_display'][0]['security_number']==('5140918' if risk_off else '5141627')
+
+
 @pytest.mark.parametrize("risk_off", [False, True])
 def test_today_and_signals_keep_us_signal_if_tase_feed_fails(histories, monkeypatch, risk_off):
     prices, calls = histories

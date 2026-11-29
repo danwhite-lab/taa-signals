@@ -13,6 +13,7 @@ from haa.portfolio import execution_security_label, total_weight
 from haa.rebalance_holdings import (combined_targets, companion_anchor_map, sleeve_target_ids, compare_holdings, excluded_holdings,
                                     rebalance_targets, number)
 from haa.signals import month_to_date_snapshot, latest_preview_signal
+from haa.strategies.gold_cross_asset import GoldCrossAsset
 from . import signals as signals_page
 from .cache import ResultCache, data_version, digest
 from .signals_presentation import display_allocation
@@ -27,7 +28,7 @@ RESULTS = ResultCache()
 WORDS = json.loads((Path(__file__).resolve().parents[1]/"web/content/today.json").read_text())
 
 
-def preview_for(model_label, all_prices):
+def preview_for(model_label, all_prices, clock=None):
     # The inner helper is verbatim app.py source; the frame is request-local,
     # never a mutable process-global frame shared by concurrent users.
     def next_portfolio_preview(model_label: str):
@@ -57,7 +58,23 @@ def preview_for(model_label, all_prices):
         decision = status.decision
         weights = decision.get("target_weights", {decision["selected_asset"]: 1.0})
         return {"decision": decision, "weights": dict(weights), "price_as_of": status.price_as_of}, None
-    if getattr(MODEL_OPTIONS.get(model_label), "execution_market", None):
+    model = MODEL_OPTIONS.get(model_label)
+    if model is not None and issubclass(model, GoldCrossAsset):
+        strategy = model()
+        prices = all_prices.loc[:, list(strategy.signal_assets)]
+        clock = utc_now() if clock is None else clock
+        # Gold needs only GLD/IEF for a provisional allocation; local execution
+        # NAVs do not determine its signal or the USD price-through date.
+        _, price_as_of, reason = month_to_date_snapshot(prices.iloc[:0], prices, strategy.signal_assets, as_of=clock)
+        if reason is not None or price_as_of is None:
+            return None, reason or "No common current-month price row is available."
+        decisions = strategy.decisions(prices.loc[:price_as_of], as_of=clock, include_current_month=True)
+        status = latest_preview_signal(decisions, price_as_of)
+        if status.decision is None:
+            return None, status.reason or "No preview is available."
+        decision = status.decision
+        return {"decision": decision, "weights": dict(decision["target_weights"]), "price_as_of": status.price_as_of}, None
+    if getattr(model, "execution_market", None):
         return None, "This sleeve uses completed months only."
     return next_portfolio_preview(model_label)
 
@@ -128,7 +145,7 @@ def build_sleeve(definition, prices, metadata, warnings, include_preview=True, *
         if warnings or signal is None: raise Unavailable(result)
         return result
     try:
-        preview, error = preview_for(definition.label, prices)
+        preview, error = preview_for(definition.label, prices, clock)
     except Exception as exc:
         result["preview_reason"] = signals_page.safe_error(exc)
         raise Unavailable(clean(result)) from None
@@ -203,7 +220,7 @@ def preview_kind(reason):
     return {
         "This sleeve is held continuously and has no next-month timing preview.": "always_held",
         "This sleeve uses completed daily signals, not a next-month preview. Review its daily Signals page.": "daily_signals",
-    }.get(reason)
+    }.get(reason, "no_preview" if reason is not None else None)
 
 
 def compose(portfolios, account, code, clock=None, include_preview=True):

@@ -118,3 +118,39 @@ def test_tachlit_uses_its_dealing_days_after_the_tase_week_changed():
     source = pd.DatetimeIndex(["2026-04-30"])
     assert execution_dates(source, "TASE")[0] == pd.Timestamp("2026-05-04")
     assert execution_dates(source, "US")[0] == pd.Timestamp("2026-05-01")
+
+
+@pytest.mark.parametrize("model_class", [GoldCrossAsset, GoldCrossAssetIsrael])
+def test_current_month_preview_matches_its_completed_signal_without_changing_official(model_class):
+    sessions=us_equity_sessions('2024-01-01','2025-07-31')
+    prices=pd.DataFrame({'GLD':100.+np.arange(len(sessions)), 'IEF':100.+np.arange(len(sessions))},index=sessions)
+    original=prices.copy(deep=True)
+    model=model_class()
+    before=model.decisions(prices,as_of='2025-07-31')
+    preview=model.decisions(prices,as_of='2025-07-31',include_current_month=True)
+    completed=model.decisions(prices,as_of='2025-08-01')
+    pd.testing.assert_series_equal(preview.iloc[-1],completed.iloc[-1])
+    pd.testing.assert_frame_equal(preview.loc[before.index],before)
+    pd.testing.assert_frame_equal(model.decisions(prices,as_of='2025-07-31'),before)
+    pd.testing.assert_frame_equal(prices,original)
+    assert before.index[-1]==pd.Timestamp('2025-06-30')
+    assert preview.index[-1]==pd.Timestamp('2025-07-31')
+
+
+@pytest.mark.parametrize("model_class", [GoldCrossAsset, GoldCrossAssetIsrael])
+def test_preview_uses_latest_common_close_not_future_month_end_and_keeps_warmup(model_class):
+    sessions=us_equity_sessions('2024-01-01','2025-07-31')
+    prices=pd.DataFrame({'GLD':100.+np.arange(len(sessions)), 'IEF':100.+np.arange(len(sessions))},index=sessions)
+    prices.loc['2025-07-10','IEF']=np.nan
+    model=model_class()
+    preview=model.decisions(prices,as_of=AS_OF,include_current_month=True)
+    assert preview.index[-1]==pd.Timestamp('2025-07-09')
+    assert preview.iloc[-1].GLD_12m_return==pytest.approx(prices.loc['2025-07-09','GLD']/prices.loc['2024-07-31','GLD']-1)
+    # A row at the future final session must not erase this valid snapshot.
+    assert preview.iloc[-1].source_month_end==pd.Timestamp('2025-07-31')
+    assert model.decisions(prices.loc['2024-08-01':],as_of=AS_OF,include_current_month=True).empty
+    broken=prices.drop(index=pd.Timestamp('2025-02-28'))
+    # Earlier valid official rows survive, but the gap blocks a July preview.
+    assert model.decisions(broken,as_of=AS_OF,include_current_month=True).index[-1]==pd.Timestamp('2025-01-31')
+    no_current=prices.loc[:'2025-06-30']
+    pd.testing.assert_frame_equal(model.decisions(no_current,as_of=AS_OF,include_current_month=True),model.decisions(no_current,as_of=AS_OF))
