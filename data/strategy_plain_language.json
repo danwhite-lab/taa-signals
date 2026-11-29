@@ -3,7 +3,7 @@
   "source": "taa-signals repo, main branch: app.py MODEL_RULES + src/haa/model_catalog.py + strategy code (read-only)",
   "note": "Plain-language rule texts keyed by the exact strategy label used by /api/rules and the Strategy Catalogue UI. Technical text stays unchanged; this is the Plain side of the Plain/Technical toggle.",
   "flag_notes": {
-    "derived_from_code": "No published rule description on the site today (the catalogue says so); this plain text was written from the app's code and catalogue metadata, not from an official description.",
+    "derived_from_code": "This plain text was written from the app's implemented rules and catalogue metadata, not from an independently verified official description.",
     "approximate_backtest": "Important: its backtest uses American substitute funds' returns, not real Israeli fund prices, so shown results are approximate.",
     "experimental": "Marked EXPERIMENTAL in the app.",
     "satellite": "Leveraged satellite: not meant as a core holding."
@@ -298,7 +298,7 @@
     "Momentum-Correlation Triplet": {
       "label": "Momentum-Correlation Triplet",
       "execution_currency": "USD",
-      "plain_language": "Once a month, score 14 assets (US and world stocks, government and inflation-protected bonds, gold, commodities, real estate) by their average 3, 6 and 12-month momentum, and keep only those beating cash-like T-bills, up to five. From those five, choose the group of three that moved least in lockstep over the past year, and hold the three equally; if fewer than three qualify, the rest sits in T-bills. The idea: three winners that are unlikely to all fall on the same day. Note: the site has no published description for this one today, so this text was written from the code.",
+      "plain_language": "Once a month, score 14 assets (US and world stocks, government and inflation-protected bonds, gold, commodities, real estate) by their average 3, 6 and 12-month momentum, and keep only those beating cash-like T-bills, up to five. From those five, choose the group of three that moved least in lockstep over the past year, and hold the three equally; if fewer than three qualify, the rest sits in T-bills. The idea: three winners that are unlikely to all fall on the same day. This description follows the implemented rules; it is not an independently verified performance claim.",
       "flags": [
         "derived_from_code"
       ]
@@ -325,6 +325,86 @@
       "label": "VAA-G4 (T1/B1)",
       "execution_currency": "USD",
       "plain_language": "Once a month, compute a momentum score that counts recent months most for seven assets. If any of the four risky ones (US stocks, developed stocks, emerging stocks, or US bonds AGG) is not positive, hold 100% of the strongest defensive asset: corporate bonds (LQD), government bonds (IEF) or short government bonds (SHY). Otherwise hold 100% of the single strongest risky asset. Deliberately jumpy: one weak asset out of four triggers full defence.",
+      "flags": []
+    },
+    "Buy and Hold TA-125 x3 Israel": {
+      "label": "Buy and Hold TA-125 x3 Israel",
+      "execution_currency": "ILS",
+      "plain_language": "Buy Ayalon Extreme TA-125 x3 (5117684) and hold it without timing signals or switches to cash. It uses leverage to magnify moves in Israeli shares, including losses; it can lose most or all of its value. The backtest uses actual shekel fund prices with ongoing fund costs already included. The purchase entry fee is not modeled.",
+      "flags": [
+        "satellite"
+      ]
+    },
+    "Buy and Hold Nasdaq-100 x3 Monthly Israel": {
+      "label": "Buy and Hold Nasdaq-100 x3 Monthly Israel",
+      "execution_currency": "ILS",
+      "plain_language": "Buy MTF Nasdaq-100 x3 Monthly (1187079) and hold it without timing signals or switches to cash. Its leverage resets each month, so a long holding period will not simply return three times the index's gain or loss. Dollar/shekel moves also affect this shekel investment. The backtest uses actual local fund prices with fund costs already included. Large losses are possible.",
+      "flags": [
+        "satellite"
+      ]
+    },
+    "Buy and Hold S&P 500 x3 Israel": {
+      "label": "Buy and Hold S&P 500 x3 Israel",
+      "execution_currency": "ILS",
+      "plain_language": "Buy Ayalon Extreme S&P 500 x3 (5117759) and hold it through rises and falls, without timing signals or a cash exit. The fund magnifies S&P 500 moves and largely hedges dollar/shekel changes. Leverage can cause very large losses, and longer-period returns need not equal three times the index return. Actual shekel fund prices include ongoing fund costs; the purchase entry fee is not modeled.",
+      "flags": [
+        "satellite"
+      ]
+    },
+    "Buy and Hold DAX x3 Monthly Israel": {
+      "label": "Buy and Hold DAX x3 Monthly Israel",
+      "execution_currency": "ILS",
+      "plain_language": "Buy KSM DAX x3 Monthly (1146984) and hold it without timing signals or switches to cash. It magnifies moves in German shares, resets its leverage monthly, and leaves euro currency exposure unhedged. Longer-period returns need not equal three times the index return, and losses can be very large. The backtest uses actual shekel fund prices with ongoing fund costs already included.",
+      "flags": [
+        "satellite"
+      ]
+    },
+    "Buy and Hold Semiconductors": {
+      "label": "Buy and Hold Semiconductors",
+      "execution_currency": "USD",
+      "plain_language": "Buy SOXX, a US-listed semiconductor ETF, and keep holding it without timing signals or switches to cash. It concentrates on chip companies, so losses can be much larger than in a broad stock portfolio. SOXX is a substitute for the MVIS semiconductor index, not the index itself. The app uses actual ETF history and does not invent an earlier index track record.",
+      "flags": []
+    },
+    "Buy and Hold Semiconductors Israel": {
+      "label": "Buy and Hold Semiconductors Israel",
+      "execution_currency": "ILS",
+      "plain_language": "Buy Kesem MVSMHTR (5132972), a shekel fund tracking semiconductor shares, and hold it without timing signals or switches. The fund hedges currency exposure and is priced once a day. The backtest uses its actual local redemption prices, with fund costs already included and no trading fee modeled. Concentrating on chip companies can mean large losses.",
+      "flags": []
+    },
+    "Buy and Hold Japan Nikkei 225": {
+      "label": "Buy and Hold Japan Nikkei 225",
+      "execution_currency": "USD",
+      "plain_language": "Follow the Nikkei 225 Japanese share index (^N225) continuously, without timing signals or switches to cash. This is a price-index illustration, not a tradable fund. Dividends are not included because the app has no total-return series configured, so the results do not show the full return an investor might earn.",
+      "flags": []
+    },
+    "Buy and Hold Japan Israel": {
+      "label": "Buy and Hold Japan Israel",
+      "execution_currency": "ILS",
+      "plain_language": "Buy the currency-hedged MTF Nikkei 225 ETF (1150531) and hold it without timing signals or switches to cash. It gives exposure to Japanese shares through a shekel investment, while hedging currency exposure. The backtest uses actual local fund prices. Each modeled purchase or sale costs 0.05%, with a minimum of 2 shekels.",
+      "flags": []
+    },
+    "Buy and Hold Ex-US Israel": {
+      "label": "Buy and Hold Ex-US Israel",
+      "execution_currency": "ILS",
+      "plain_language": "Buy IBI MSCI AC World ex USA (5142476) and hold it without timing signals or switches to cash. It covers shares outside the United States and largely hedges dollar/shekel moves; share-price risk and other currency effects remain. The backtest uses actual local fund prices from 6 May 2026, with costs and hedge effects already included. It does not add earlier substitute history.",
+      "flags": []
+    },
+    "Buy and Hold Russell 2000 Israel": {
+      "label": "Buy and Hold Russell 2000 Israel",
+      "execution_currency": "ILS",
+      "plain_language": "Buy Harel Russell 2000 (5139837) and hold it without timing signals or switches to cash. It tracks smaller US companies and leaves dollar/shekel exposure unhedged, so both share prices and the dollar affect your shekel return. The backtest uses actual local fund prices from 26 December 2024, with fund costs already included and no earlier substitute history.",
+      "flags": []
+    },
+    "Century Momentum Move to Cash": {
+      "label": "Century Momentum Move to Cash",
+      "execution_currency": "USD",
+      "plain_language": "Once a month, compare SPMO, a US stock momentum ETF, with its average price over the last 10 completed months. Hold SPMO only when it is above that average; otherwise hold BIL, a short-term US Treasury-bill ETF used as near-cash. An equal price selects BIL too. The change takes effect on the next available trading day. Trading backtests use actual ETF history, not an invented earlier track record.",
+      "flags": []
+    },
+    "Century Momentum Move to Cash Israel": {
+      "label": "Century Momentum Move to Cash Israel",
+      "execution_currency": "ILS",
+      "plain_language": "Use the same US SPMO signal as the original: once a month, check whether its price is above its average over the last 10 completed months. If yes, hold MTF S&P 500 Momentum (5140850); otherwise, including a tie, hold Ayalon Kaspit (5117700). Everything is held in shekels. Kaspit is a money-market fund used as near-cash, not a bank deposit. Local fund prices do not control the signal.",
       "flags": []
     }
   }
