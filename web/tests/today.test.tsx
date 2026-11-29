@@ -13,7 +13,7 @@ vi.mock("../lib/supabaseBrowser", () => ({ supabaseBrowser: () => ({ auth: {
 import Page from "../app/today/page";
 import AuthGate, { SignedInUserContext } from "../components/AuthGate";
 import { activateDeviceUser, syncPortfolio } from "../lib/device-results";
-import { todayStorageKey, loadedTodayTime } from "../lib/today-local-result";
+import { todayStorageKey, loadedTodayTime, completePreview } from "../lib/today-local-result";
 import { ApiError } from "../lib/api";
 import { historyTable, historyCsv } from "../app/today/history-sources";
 
@@ -28,6 +28,21 @@ const payload = { has_default: true, has_holdings: false, actions: [], action_no
   previews: [{ label: "Fake sleeve", allocation: "Fake holding 100%", allocation_display:[{name:"Fake holding",security_number:null,weight_text:null}], kind:null, change: "no", price_as_of: "2026-10-16", reason: null, error_code: null }],
   preview_caption: "Mock latest common eligible price caption", warnings: [], public_sleeves: [], timing: {} };
 const json = (value: unknown, status=200) => new Response(JSON.stringify(value), { status });
+
+it.each(['This sleeve uses completed months only.','No common current-month price row is available for the preview.','An unmapped reason from a newer sleeve'])('keeps a mixed portfolio preview complete with a non-fatal reason: %s',async reason=>{
+  const mixed={...payload,signals:[payload.signals[0],{...payload.signals[0],label:'No preview sleeve'}],
+    previews:[payload.previews[0],{...payload.previews[0],label:'No preview sleeve',kind:'no_preview',allocation:null,allocation_display:[],price_as_of:null,change:null,reason}]};
+  expect(completePreview(mixed)).toBe(true);
+  mock.response.mockImplementation(async()=>json(mixed));
+  render(signedPage());await screen.findByText(payload.caption);
+  const details=screen.getByText(text.preview).closest('details')!;details.open=true;fireEvent(details,new Event('toggle'));
+  const table=within(screen.getByRole('table',{name:text.preview}));
+  await table.findByText(text.previewKinds.no_preview);
+  expect(table.getByText('Fake holding')).toBeTruthy();
+  await waitFor(()=>expect(Object.keys(localStorage).some(key=>key.endsWith(':preview'))).toBe(true));
+  expect(screen.queryByText(text.refreshFailed)).toBeNull();
+  expect(completePreview({...mixed,previews:[mixed.previews[0],{...mixed.previews[1],error_code:'failed'}]})).toBe(false);
+});
 
 it('renders the five clear signal columns, short names, separate security numbers, regime and statuses',async()=>{
   mock.response.mockResolvedValue(json({...payload,signals:[

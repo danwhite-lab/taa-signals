@@ -16,7 +16,8 @@
   "checkData": "Check data",
   "previewKinds": {
     "always_held": "Always held",
-    "daily_signals": "Daily signals - see Signals page"
+    "daily_signals": "Daily signals - see Signals page",
+    "no_preview": "No preview available"
   },
   "shortNames": {
     "A-RVol Shifter V3 Cash-Only": "A-RVol V3",

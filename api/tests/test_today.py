@@ -292,7 +292,10 @@ def test_today_row_status_uses_each_signal_age_without_changing_portfolio_stale(
 @pytest.mark.parametrize("reason,kind", [
     ("This sleeve is held continuously and has no next-month timing preview.", "always_held"),
     ("This sleeve uses completed daily signals, not a next-month preview. Review its daily Signals page.", "daily_signals"),
-    ("Mock data unavailable", None),
+    ("This sleeve uses completed months only.", "no_preview"),
+    ("No common current-month price row is available for the preview.", "no_preview"),
+    ("Mock data unavailable", "no_preview"),
+    (None, None),
 ])
 def test_today_preview_short_label_preserves_original_reason(frozen, monkeypatch, reason, kind):
     public = fake_public(preview=False)
@@ -301,6 +304,22 @@ def test_today_preview_short_label_preserves_original_reason(frozen, monkeypatch
     row = page.compose(fake_portfolio(["HAA-Simple"]), None, "code", CLOCK)["previews"][0]
     assert row["kind"] == kind
     assert row["reason"] == reason
+
+
+@pytest.mark.parametrize('reason',['This sleeve uses completed months only.','No common current-month price row is available for the preview.','A new unmapped preview reason'])
+def test_missing_one_preview_does_not_remove_the_other_sleeves(frozen,monkeypatch,reason):
+    def public(label,*args):
+        result=fake_public(preview=label=='HAA-Simple')
+        if label!='HAA-Simple': result['preview_reason']=reason
+        return result
+    monkeypatch.setattr(page,'public_sleeve',public)
+    result=page.compose(fake_portfolio(['HAA-Simple','Inflation Compass Standard']),None,'code',CLOCK)
+    assert len(result['previews'])==2
+    assert all(row['status_code']=='ok' for row in result['signals'])
+    assert result['previews'][0]['allocation_display']
+    assert result['previews'][1]['kind']=='no_preview'
+    assert result['previews'][1]['reason']==reason
+    assert result['previews'][1]['error_code'] is None
 
 
 @pytest.mark.parametrize("changed,preview,expected", [(False, True, "no"), (True, True, "yes"), (False, False, None)])

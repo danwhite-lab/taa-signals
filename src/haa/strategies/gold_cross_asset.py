@@ -54,6 +54,16 @@ class GoldCrossAsset:
         monthly = to_month_end(prices.reindex(pd.DatetimeIndex(final_sessions)), as_of=clock)
         monthly.index = monthly.index.to_period("M")
         periods = pd.period_range(first_month, last_month, freq="M")
+        if include_current_month:
+            # Keep completed US closes exactly as before. Append only a real
+            # common close, never the current month's future final-session row.
+            current_month = clock.to_period("M")
+            eligible = prices.loc[(prices.index <= clock) & (prices.index.to_period("M") == current_month)].dropna(how="any")
+            if not eligible.empty:
+                price_as_of = eligible.index[-1]
+                monthly.loc[current_month] = eligible.iloc[-1]
+                final_sessions.loc[current_month] = price_as_of
+                periods = pd.period_range(first_month, current_month, freq="M")
         monthly = monthly.reindex(periods).astype(float)
         monthly = monthly.where(np.isfinite(monthly) & monthly.gt(0))
         valid = monthly.notna().all(axis=1).rolling(13).sum().eq(13)
