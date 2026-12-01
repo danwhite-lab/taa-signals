@@ -459,6 +459,33 @@ it('shows HTTP 500 on live Refresh while preserving the old result and its exact
   expect(localStorage.getItem(key)).toBe(saved);
 });
 
+it('shows a complete signal normally while only its execution price is pending',async()=>{
+  stored();const key=todayStorageKey('user-a'),saved=localStorage.getItem(key);
+  render(signedPage());await waitFor(()=>expect(screen.getByRole('button',{name:text.refresh})).toHaveProperty('disabled',false));
+  const next={...payload,has_holdings:true,monthly_action:'unavailable',action_notice:'cannot_price',
+    latest_caption:'Latest completed signal: 2026-11-30',
+    signals:[payload.signals[0],{...payload.signals[0],label:'Gold Cross-Asset Israel',regime:'risk-on',
+      status_code:'not_ready',execution_pending:true,status:text.executionPending,
+      holding_display:[{name:'Known gold target',security_number:'5141627',weight_text:null}],
+      signal_details:{'GLD 12-month return':'12.00%','IEF 12-month return':'3.00%'}}]};
+  mock.response.mockImplementation(async()=>json(next));
+  fireEvent.click(screen.getByRole('button',{name:text.refresh}));
+  const table=within(screen.getByRole('table',{name:text.sleeveSignals}));
+  await table.findByText(text.executionPending);
+  const row=within(table.getByText('Known gold target').closest('tr')!);
+  expect(row.getByText('5141627')).toBeTruthy();
+  expect(row.getByText('risk-on')).toBeTruthy();
+  expect(row.getByText('GLD 12-month return')).toBeTruthy();
+  expect(table.getByText('Fake holding')).toBeTruthy();
+  expect(screen.queryByText(text.notReady)).toBeNull();
+  expect(screen.queryByText(text.actions.unavailable)).toBeNull();
+  expect(screen.queryByText(text.actionNotices.cannot_price)).toBeNull();
+  expect(screen.getAllByText(text.executionPlanPending).length).toBeGreaterThan(0);
+  expect(screen.queryByRole('table',{name:text.whatToDo})).toBeNull();
+  expect(screen.queryByRole('table',{name:text.fullComparison})).toBeNull();
+  expect(localStorage.getItem(key)).toBe(saved);
+});
+
 it.each(['http','connection','invalid'])('names a %s portfolio-check failure and does not request or replace Today',async kind=>{
   stored();const key=todayStorageKey('user-a'),saved=localStorage.getItem(key);
   render(signedPage());await waitFor(()=>expect(screen.getByRole('button',{name:text.refresh})).toHaveProperty('disabled',false));

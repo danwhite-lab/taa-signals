@@ -16,7 +16,7 @@ import { fundName, modelCaption } from "../../lib/picker-display";
 import styles from "./today.module.css";
 
 type Allocation = { name: string; security_number: string | null; weight_text: string | null };
-type Signal = { signal_details?: Record<string, string>; display_name?: string; label: string | null; weight_text: string | null; holding_display: Allocation[]; regime: string | null; status_code: "ok" | "check_data" | "not_ready" | "unavailable"; holding: string | null; status: string | null; error_code: string | null };
+type Signal = { execution_pending?: boolean; signal_details?: Record<string, string>; display_name?: string; label: string | null; weight_text: string | null; holding_display: Allocation[]; regime: string | null; status_code: "ok" | "check_data" | "not_ready" | "unavailable"; holding: string | null; status: string | null; error_code: string | null };
 type Comparison = { id: string; Fund: string; "Target %": number | null; "Actual %": number | null; "Gap (₪)": number | null; Status: string; price_as_of?: string | null; price_fresh?: boolean };
 type Action = { id: string; fund: string; amount_text: string; direction: "buy" | "over"; moved_here: string[] };
 type Preview = { label: string | null; allocation: string | null; allocation_display?: Allocation[]; kind?: keyof typeof text.previewKinds | null; change: "yes" | "no" | null; price_as_of: string | null; reason: string | null; error_code: string | null };
@@ -42,13 +42,15 @@ async function httpFailure(response: Response) {
   } catch { /* Keep the HTTP reason for HTML and unreadable bodies. */ }
   return text.httpFailure.replace("{status}",String(response.status)).replace("{reason}",reason);
 }
+const signalAwaitingPrice=(row:Signal)=>row.execution_pending===true && !row.error_code && row.holding_display.length>0;
 function incompleteReason(next: Today) {
   const notices=next.signals.filter(row=>row.status_code!=="ok" || row.error_code).map(row=>
-    (row.status_code==="not_ready" ? text.sleeveNotReady : text.sleeveUnavailable)
+    (signalAwaitingPrice(row) ? text.sleeveSignalReady : row.status_code==="not_ready" ? text.sleeveNotReady : text.sleeveUnavailable)
       .replace("{sleeve}",row.display_name ?? sleeveName(row.label))
-      .replace("{reason}",issue(row.error_code) ?? row.status ?? text.missingSignalReason));
+      .replace("{reason}",signalAwaitingPrice(row) ? text.executionPending : issue(row.error_code) ?? row.status ?? text.missingSignalReason));
   notices.push(...next.issues.map(key=>issue(key) ?? text.incompleteResult));
-  if(next.action_notice && ["cannot_price","valuation_failed"].includes(next.action_notice)) notices.push(text.actionNotices[next.action_notice]);
+  if(next.action_notice && ["cannot_price","valuation_failed"].includes(next.action_notice)
+      && !(next.action_notice==="cannot_price" && next.signals.some(signalAwaitingPrice))) notices.push(text.actionNotices[next.action_notice]);
   return notices.join(" ") || text.incompleteResult;
 }
 const names = (parts: Allocation[] | undefined) => parts?.map((part, i) => <div key={i}>{part.security_number ? fundName(`TASE:${part.security_number}`, part.name) : part.name}{part.weight_text && ` ${part.weight_text}`}</div>);
@@ -123,6 +125,9 @@ function TodayView({ userId, portfolio, scopeReady, metadataBusy, refreshVersion
   useEffect(() => { if (scopeReady && previewPanel.current?.open && !previewLoaded) void preview(); }, [scopeReady]);
   const shownPreview=previewValue ?? value;
   const currentComplete=completeToday(value);
+  const onlyExecutionPending=value && value.issues.length===0 && value.signals.some(signalAwaitingPrice)
+    && value.signals.every(row=>!row.error_code && (row.status_code==="ok" || signalAwaitingPrice(row)));
+  const actionMessage=onlyExecutionPending ? text.executionPlanPending : text.actions[currentComplete && value ? value.monthly_action : "unavailable"];
   return <main className="today-page"><h1>{text.title}</h1>
     <button className="btn btn-primary" disabled={busy || metadataBusy} onClick={mainRefresh}>{text.refresh}</button>
     {(busy || (!value && metadataBusy)) && <p role="status">{text.loading}</p>}{scopeError && <p role="alert">{scopeError}</p>}{error && <p role="alert">{error}</p>}
@@ -131,7 +136,7 @@ function TodayView({ userId, portfolio, scopeReady, metadataBusy, refreshVersion
       {value.issues.map((key, i) => <p role="alert" key={i}>{issue(key)}</p>)}
       {!currentComplete && <p role={value.signals.some(row=>row.status_code==="unavailable" || row.error_code) ? "alert" : "status"}>{incompleteReason(value)}</p>}
       {!currentComplete && <p role="status">{text.partialResult}</p>}
-      <section><h2>{text.monthlyAction}</h2><p className={`today-action today-action-${currentComplete ? value.monthly_action : "unavailable"}`}>{text.actions[currentComplete ? value.monthly_action : "unavailable"]}</p>
+      <section><h2>{text.monthlyAction}</h2><p className={`today-action today-action-${currentComplete ? value.monthly_action : "unavailable"}`}>{actionMessage}</p>
         {value.latest_caption && <p>{fmt.text(value.latest_caption)}</p>}
         {loadedAt && <p>{(currentComplete ? text.loaded : text.lastCompleteLoaded).replace("{time}", loadedTodayTime(loadedAt))}{loadedBeforeToday(loadedAt) && ` ${text.refreshSaved}`}</p>}{value.stale && <p className="signal-warning">{text.staleWarning}</p>}</section>
       <section><h2>{text.sleeveSignals}</h2><div className="signal-table-scroll today-sleeve-table"><table aria-label={text.sleeveSignals}>
@@ -139,11 +144,11 @@ function TodayView({ userId, portfolio, scopeReady, metadataBusy, refreshVersion
         <tbody>{value.signals.map((row, i) => <tr key={i}><td title={row.label ?? undefined}>{row.display_name ?? sleeveName(row.label)}</td><td>{row.weight_text ?? text.dash}</td>
           <td>{row.holding_display?.length ? names(row.holding_display) : text.unavailable}</td>
           <td>{numbers(row.holding_display)}</td>
-          <td>{row.status_code === "ok" ? null : <>{row.status_code === "check_data" ? text.checkData : row.status_code === "not_ready" ? text.notReady : text.unavailable}<small className={styles.secondary}>{issue(row.error_code) ?? row.status}</small></>}{row.regime && <small className={styles.secondary}>{row.regime}</small>}
+          <td>{signalAwaitingPrice(row) ? text.executionPending : row.status_code === "ok" ? null : <>{row.status_code === "check_data" ? text.checkData : row.status_code === "not_ready" ? text.notReady : text.unavailable}<small className={styles.secondary}>{issue(row.error_code) ?? row.status}</small></>}{row.regime && <small className={styles.secondary}>{row.regime}</small>}
             {row.signal_details && <details><summary>{text.signalInputs}</summary><dl>
               {Object.entries(row.signal_details).map(([label, detail]) => <div key={label}><dt>{label}</dt><dd>{detail}</dd></div>)}
             </dl></details>}</td></tr>)}</tbody></table></div></section>
-      <section><h2>{text.whatToDo}</h2>{!value.has_holdings ? <p className="signal-warning"><Link href="/rebalance-holdings/">{text.noHoldings}</Link></p> : !currentComplete ? <p>{text.actions.unavailable}</p> : <>
+      <section><h2>{text.whatToDo}</h2>{!value.has_holdings ? <p className="signal-warning"><Link href="/rebalance-holdings/">{text.noHoldings}</Link></p> : !currentComplete ? <p>{actionMessage}</p> : <>
         {value.action_notice && <p>{text.actionNotices[value.action_notice]}</p>}
         {value.actions.length > 0 && <div className={`signal-table-scroll ${styles.actions}`}>
           <table aria-label={text.whatToDo}>

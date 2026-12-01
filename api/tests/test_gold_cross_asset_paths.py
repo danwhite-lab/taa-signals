@@ -129,6 +129,7 @@ def test_month_boundary_waits_for_execution_nav_without_losing_completed_signal(
     row=before['signals'][0]
     assert before['issues']==[]
     assert row['status_code']=='not_ready' and row['error_code'] is None
+    assert row['execution_pending'] is True
     assert row['status']==today.WORDS['executionPending']
     assert row['holding_display'] and row['regime']=='risk-on'
     assert before['public_sleeves'][0]['current']['signal_date'].startswith('2025-06-30')
@@ -137,6 +138,7 @@ def test_month_boundary_waits_for_execution_nav_without_losing_completed_signal(
     source['prices']=prices.loc[:'2025-07-01']
     after=client.get('/api/today?preview=false&live=true',headers=AUTH).json()
     assert after['signals'][0]['status_code']=='ok'
+    assert not after['signals'][0].get('execution_pending')
     assert after['signals'][0]['holding_display']==row['holding_display']
     assert after['signals'][0]['regime']==row['regime']
     assert after['monthly_action']=='unchanged'

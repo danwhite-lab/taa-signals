@@ -293,6 +293,7 @@ def compose(portfolios, account, code, clock=None, include_preview=True):
                 row["signal_details"] = signal["signal_details"]
                 if signal.get("execution_pending"):
                     row["status_code"] = "not_ready"
+                    row["execution_pending"] = True
             decision = signal["decision"]
             signal_dates.append(pd.Timestamp(signal["signal_date"]))
             if bool(decision.get("trade", False)):
