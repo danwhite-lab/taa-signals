@@ -8,7 +8,7 @@ import { registryMessage, registryResponseMessage } from "../../lib/my-funds-err
 import { authorizedResponse, ApiError } from "../../lib/api";
 import * as fmt from "../../lib/format";
 import { SignedInUserContext } from "../../components/AuthGate";
-import { readSavedToday, completeToday, completePreview, loadedTodayTime, loadedBeforeToday } from "../../lib/today-local-result";
+import { readSavedToday, completeToday, completePreview, displayableToday, loadedTodayTime, loadedBeforeToday } from "../../lib/today-local-result";
 import { activePortfolio, activateDeviceUser, syncPortfolio, scopeEvent, readDeviceResult, saveDeviceResult, type ResultScope } from "../../lib/device-results";
 import StrategyHealth from "../../components/StrategyHealth";
 import HistorySources, { type HistorySleeve } from "./history-sources";
@@ -16,7 +16,7 @@ import { fundName, modelCaption } from "../../lib/picker-display";
 import styles from "./today.module.css";
 
 type Allocation = { name: string; security_number: string | null; weight_text: string | null };
-type Signal = { signal_details?: Record<string, string>; display_name?: string; label: string | null; weight_text: string | null; holding_display: Allocation[]; regime: string | null; status_code: "ok" | "check_data" | "unavailable"; holding: string | null; status: string | null; error_code: string | null };
+type Signal = { signal_details?: Record<string, string>; display_name?: string; label: string | null; weight_text: string | null; holding_display: Allocation[]; regime: string | null; status_code: "ok" | "check_data" | "not_ready" | "unavailable"; holding: string | null; status: string | null; error_code: string | null };
 type Comparison = { id: string; Fund: string; "Target %": number | null; "Actual %": number | null; "Gap (₪)": number | null; Status: string; price_as_of?: string | null; price_fresh?: boolean };
 type Action = { id: string; fund: string; amount_text: string; direction: "buy" | "over"; moved_here: string[] };
 type Preview = { label: string | null; allocation: string | null; allocation_display?: Allocation[]; kind?: keyof typeof text.previewKinds | null; change: "yes" | "no" | null; price_as_of: string | null; reason: string | null; error_code: string | null };
@@ -28,6 +28,29 @@ type Today = { has_default: boolean; has_holdings: boolean; caption: string | nu
 const issue = (key: string | null) => key ? (text.errors as Record<string, string>)[key] ?? text.unavailable : null;
 const requestError = (status: number) => (text.requestErrors as Record<string, string>)[String(status)] ?? `${text.httpError} (${status}). ${text.unchanged}`;
 const sleeveName = (label: string | null) => label ? modelCaption(label) : text.unavailable;
+class DisplayFailure extends Error {}
+const failureReason = (failure: unknown) => failure instanceof DisplayFailure ? failure.message
+  : failure instanceof ApiError ? requestError(failure.status) : text.requestError;
+async function httpFailure(response: Response) {
+  let reason=requestError(response.status);
+  // Never display an arbitrary proxy/SDK error body.
+  try {
+    const body=await response.json();
+    if(typeof body.detail === "string" && Object.hasOwn(text.requestDetails,body.detail))
+      reason=(text.requestDetails as Record<string,string>)[body.detail];
+    else if(response.status===503) reason=registryMessage(body.detail) ?? reason;
+  } catch { /* Keep the HTTP reason for HTML and unreadable bodies. */ }
+  return text.httpFailure.replace("{status}",String(response.status)).replace("{reason}",reason);
+}
+function incompleteReason(next: Today) {
+  const notices=next.signals.filter(row=>row.status_code!=="ok" || row.error_code).map(row=>
+    (row.status_code==="not_ready" ? text.sleeveNotReady : text.sleeveUnavailable)
+      .replace("{sleeve}",row.display_name ?? sleeveName(row.label))
+      .replace("{reason}",issue(row.error_code) ?? row.status ?? text.missingSignalReason));
+  notices.push(...next.issues.map(key=>issue(key) ?? text.incompleteResult));
+  if(next.action_notice && ["cannot_price","valuation_failed"].includes(next.action_notice)) notices.push(text.actionNotices[next.action_notice]);
+  return notices.join(" ") || text.incompleteResult;
+}
 const names = (parts: Allocation[] | undefined) => parts?.map((part, i) => <div key={i}>{part.security_number ? fundName(`TASE:${part.security_number}`, part.name) : part.name}{part.weight_text && ` ${part.weight_text}`}</div>);
 const numbers = (parts: Allocation[] | undefined) => parts?.length ? parts.map((part, i) => <div key={i}>{part.security_number ?? text.noSecurityNumber}</div>) : text.noSecurityNumber;
 
@@ -58,13 +81,13 @@ function TodayView({ userId, portfolio, scopeReady, metadataBusy, refreshVersion
     const current=generation.current; previewFlight.current=true; setPreviewBusy(true); setPreviewError("");
     try {
       const response=await authorizedResponse(`/api/today?preview=true${force || live.current ? "&live=true" : ""}`);
-      if(!response.ok) throw new Error(text.refreshFailed);
-      const next=await response.json() as Today;
-      if(!completePreview(next)) throw new Error(text.refreshFailed);
+      if(!response.ok) throw new DisplayFailure(await httpFailure(response));
+      const next=await response.json().catch(()=>{throw new DisplayFailure(text.invalidResponse);}) as Today;
+      if(!completePreview(next)) throw new DisplayFailure(displayableToday(next) ? incompleteReason(next) : text.invalidResponse);
       if(mounted.current && current===generation.current){
         setPreviewValue(next); setPreviewTime(saveDeviceResult(savedScope,"preview",next,completePreview)); setPreviewLoaded(true);
       }
-    } catch { if(current===generation.current)setPreviewError(text.refreshFailed); }
+    } catch (failure) { if(current===generation.current)setPreviewError(failureReason(failure)); }
     finally {previewFlight.current=false;if(mounted.current && current===generation.current){setPreviewBusy(false);if(previewQueued.current){previewQueued.current=false;void preview(true);}}}
   }
   async function load(forceLive = false) {
@@ -74,28 +97,18 @@ function TodayView({ userId, portfolio, scopeReady, metadataBusy, refreshVersion
     try {
       const response = await authorizedResponse(`/api/today?preview=false${forceLive ? "&live=true" : ""}`);
       if (!response.ok) {
-        let message = requestError(response.status);
-        // Only recognized server reasons are displayed; never echo raw bodies.
-        try {
-          const body = await response.json();
-          if (typeof body.detail === "string" && Object.hasOwn(text.requestDetails, body.detail))
-            message = (text.requestDetails as Record<string, string>)[body.detail];
-          else if (response.status === 503)
-            message = registryMessage(body.detail) ?? message;
-        } catch { /* A platform error can be HTML, not JSON. Keep the HTTP reason. */ }
-        setError(value ? text.refreshFailed : message); return;
+        setError(await httpFailure(response)); return;
       }
       try {
         const next = await response.json() as Today;
         if(!mounted.current)return;
-        if (!completeToday(next) && value) throw new Error(text.refreshFailed);
-        setValue(next); setLoadedAt(saveDeviceResult(savedScope,"today",next,completeToday));
+        if(!displayableToday(next)) throw new Error(text.invalidResponse);
+        setValue(next);
+        if(completeToday(next)) setLoadedAt(saveDeviceResult(savedScope,"today",next,completeToday));
       }
       catch { throw new ApiError(-1, text.invalidResponse); }
     } catch (failure) {
-      setError(value ? text.refreshFailed : failure instanceof ApiError
-        ? requestError(failure.status)
-        : text.requestError);
+      setError(failureReason(failure));
     }
     finally { inFlight.current = false; setBusy(false); }
   }
@@ -109,25 +122,28 @@ function TodayView({ userId, portfolio, scopeReady, metadataBusy, refreshVersion
   }, [scopeReady,refreshVersion]);
   useEffect(() => { if (scopeReady && previewPanel.current?.open && !previewLoaded) void preview(); }, [scopeReady]);
   const shownPreview=previewValue ?? value;
+  const currentComplete=completeToday(value);
   return <main className="today-page"><h1>{text.title}</h1>
     <button className="btn btn-primary" disabled={busy || metadataBusy} onClick={mainRefresh}>{text.refresh}</button>
     {(busy || (!value && metadataBusy)) && <p role="status">{text.loading}</p>}{scopeError && <p role="alert">{scopeError}</p>}{error && <p role="alert">{error}</p>}
     {value && (!value.has_default ? <div className="signal-info"><Markdown>{text.setup}</Markdown></div> : <>
       {value.caption && <p className="signal-caption">{value.caption}</p>}
       {value.issues.map((key, i) => <p role="alert" key={i}>{issue(key)}</p>)}
-      <section><h2>{text.monthlyAction}</h2><p className={`today-action today-action-${value.monthly_action}`}>{text.actions[value.monthly_action]}</p>
+      {!currentComplete && <p role={value.signals.some(row=>row.status_code==="unavailable" || row.error_code) ? "alert" : "status"}>{incompleteReason(value)}</p>}
+      {!currentComplete && <p role="status">{text.partialResult}</p>}
+      <section><h2>{text.monthlyAction}</h2><p className={`today-action today-action-${currentComplete ? value.monthly_action : "unavailable"}`}>{text.actions[currentComplete ? value.monthly_action : "unavailable"]}</p>
         {value.latest_caption && <p>{fmt.text(value.latest_caption)}</p>}
-        {loadedAt && <p>{text.loaded.replace("{time}", loadedTodayTime(loadedAt))}{loadedBeforeToday(loadedAt) && ` ${text.refreshSaved}`}</p>}{value.stale && <p className="signal-warning">{text.staleWarning}</p>}</section>
+        {loadedAt && <p>{(currentComplete ? text.loaded : text.lastCompleteLoaded).replace("{time}", loadedTodayTime(loadedAt))}{loadedBeforeToday(loadedAt) && ` ${text.refreshSaved}`}</p>}{value.stale && <p className="signal-warning">{text.staleWarning}</p>}</section>
       <section><h2>{text.sleeveSignals}</h2><div className="signal-table-scroll today-sleeve-table"><table aria-label={text.sleeveSignals}>
         <thead><tr><th>{text.sleeve}</th><th>{text.weight}</th><th>{text.holding}</th><th>{text.securityNumber}</th><th>{text.status}</th></tr></thead>
         <tbody>{value.signals.map((row, i) => <tr key={i}><td title={row.label ?? undefined}>{row.display_name ?? sleeveName(row.label)}</td><td>{row.weight_text ?? text.dash}</td>
           <td>{row.holding_display?.length ? names(row.holding_display) : text.unavailable}</td>
           <td>{numbers(row.holding_display)}</td>
-          <td>{row.status_code === "ok" ? null : row.status_code === "check_data" ? text.checkData : <>{text.unavailable}<small className={styles.secondary}>{issue(row.error_code) ?? row.status}</small></>}{row.regime && <small className={styles.secondary}>{row.regime}</small>}
+          <td>{row.status_code === "ok" ? null : <>{row.status_code === "check_data" ? text.checkData : row.status_code === "not_ready" ? text.notReady : text.unavailable}<small className={styles.secondary}>{issue(row.error_code) ?? row.status}</small></>}{row.regime && <small className={styles.secondary}>{row.regime}</small>}
             {row.signal_details && <details><summary>{text.signalInputs}</summary><dl>
               {Object.entries(row.signal_details).map(([label, detail]) => <div key={label}><dt>{label}</dt><dd>{detail}</dd></div>)}
             </dl></details>}</td></tr>)}</tbody></table></div></section>
-      <section><h2>{text.whatToDo}</h2>{!value.has_holdings ? <p className="signal-warning"><Link href="/rebalance-holdings/">{text.noHoldings}</Link></p> : <>
+      <section><h2>{text.whatToDo}</h2>{!value.has_holdings ? <p className="signal-warning"><Link href="/rebalance-holdings/">{text.noHoldings}</Link></p> : !currentComplete ? <p>{text.actions.unavailable}</p> : <>
         {value.action_notice && <p>{text.actionNotices[value.action_notice]}</p>}
         {value.actions.length > 0 && <div className={`signal-table-scroll ${styles.actions}`}>
           <table aria-label={text.whatToDo}>
@@ -148,7 +164,7 @@ function TodayView({ userId, portfolio, scopeReady, metadataBusy, refreshVersion
         </tbody></table></div></details>}</>}</section>
       {value.signals.some(row => /^(Century Momentum|Inflation Compass)/.test(row.label ?? "")) && <StrategyHealth automatic compact savedScope={savedScope} deviceResults deferLoad={!scopeReady} refreshVersion={refreshVersion} beforeRefresh={beforeRefresh} />}
       <details ref={previewPanel} onToggle={event=>{if(event.currentTarget.open)void preview();}}><summary>{text.preview}</summary>
-        <button className="btn btn-secondary" aria-label={text.refreshPreview} disabled={previewBusy || !scopeReady} onClick={() => void beforeRefresh().then(ok=>{if(ok)void preview(true);}).catch(()=>setPreviewError(text.refreshFailed))}>{text.refresh}</button>
+        <button className="btn btn-secondary" aria-label={text.refreshPreview} disabled={previewBusy || !scopeReady} onClick={() => void beforeRefresh().then(ok=>{if(ok)void preview(true);}).catch(failure=>setPreviewError(failureReason(failure)))}>{text.refresh}</button>
         {previewTime && <p>{text.loaded.replace("{time}",loadedTodayTime(previewTime))}</p>}
         {previewError && <p role="alert">{previewError}</p>}<div className="signal-warning"><Markdown>{text.previewWarning}</Markdown></div>
         {previewBusy && <p role="status">{text.previewLoading}</p>}
@@ -175,27 +191,33 @@ function ScopedToday({userId}:{userId:string|null}) {
   }
   async function checkPortfolio() {
     if (!userId) return null;
-    const response=await authorizedResponse("/api/portfolios");
-    if(!response.ok) throw new Error(text.refreshFailed);
-    const list=await response.json();
-    if(!alive.current) return null;
-    const next=syncPortfolio(userId,list);applyScope(next);return next;
+    try {
+      const response=await authorizedResponse("/api/portfolios");
+      if(!response.ok) throw new DisplayFailure(await httpFailure(response));
+      let next;
+      try {const list=await response.json();if(!alive.current)return null;next=syncPortfolio(userId,list);}
+      catch {throw new DisplayFailure(text.portfolioInvalid);}
+      applyScope(next);return next;
+    } catch(failure) {throw new DisplayFailure(text.portfolioFailure.replace("{reason}",failureReason(failure)));}
   }
   useEffect(()=>{
     alive.current=true;
     const update=()=>{if(userId)applyScope(activePortfolio(userId));};
-    if(userId){activateDeviceUser(userId);void checkPortfolio().catch(()=>{if(alive.current)setScopeError(text.refreshFailed);}).finally(()=>{if(alive.current){setReady(true);setChecking(false);}});}
+    if(userId){activateDeviceUser(userId);void checkPortfolio().catch(failure=>{if(alive.current)setScopeError(failureReason(failure));}).finally(()=>{if(alive.current){setReady(true);setChecking(false);}});}
     window.addEventListener(scopeEvent,update); window.addEventListener("storage",update);
     return ()=>{alive.current=false;window.removeEventListener(scopeEvent,update);window.removeEventListener("storage",update);};
   },[]);
   async function refreshAll() {
     setChecking(true);setScopeError("");
     try { await checkPortfolio();if(alive.current){setReady(true);setRefreshVersion(v=>v+1);} }
-    catch {if(alive.current)setScopeError(text.refreshFailed);}
+    catch (failure) {if(alive.current)setScopeError(failureReason(failure));}
     finally {if(alive.current)setChecking(false);}
   }
   return <TodayView key={portfolio ?? "unverified"} userId={userId} portfolio={portfolio} scopeReady={ready}
-    metadataBusy={checking} refreshVersion={refreshVersion} mainRefresh={()=>void refreshAll()} scopeError={scopeError} beforeRefresh={async()=>{const next=await checkPortfolio();return alive.current && next===portfolio;}}/>;
+    metadataBusy={checking} refreshVersion={refreshVersion} mainRefresh={()=>void refreshAll()} scopeError={scopeError} beforeRefresh={async()=>{
+      try {const next=await checkPortfolio();setScopeError("");return alive.current && next===portfolio;}
+      catch(failure){if(alive.current)setScopeError(failureReason(failure));return false;}
+    }}/>
 }
 
 export default function TodayPage() {

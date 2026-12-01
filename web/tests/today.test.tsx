@@ -3,8 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { readFileSync } from "node:fs";
 import text from "../content/today.json";
 
-const mock = vi.hoisted(() => ({ response: vi.fn(), portfolios: [{id:"fixture",is_default:true,updated_at:"revision-1",payload:{name:"Fake portfolio"}}] }));
-vi.mock("../lib/api", () => ({ authorizedResponse: (path:string, init?:RequestInit) => path === "/api/portfolios" ? Promise.resolve(new Response(JSON.stringify(mock.portfolios))) : init === undefined ? mock.response(path) : mock.response(path,init), ApiError: class extends Error { constructor(public status: number, message: string) { super(message); } } }));
+const mock = vi.hoisted(() => ({ response: vi.fn(), portfolioResponse:vi.fn(), portfolios: [{id:"fixture",is_default:true,updated_at:"revision-1",payload:{name:"Fake portfolio"}}] }));
+vi.mock("../lib/api", () => ({ authorizedResponse: (path:string, init?:RequestInit) => path === "/api/portfolios" ? (mock.portfolioResponse.getMockImplementation() ? mock.portfolioResponse() : Promise.resolve(new Response(JSON.stringify(mock.portfolios)))) : init === undefined ? mock.response(path) : mock.response(path,init), ApiError: class extends Error { constructor(public status: number, message: string) { super(message); } } }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/today/" }));
 vi.mock("../lib/supabaseBrowser", () => ({ supabaseBrowser: () => ({ auth: {
   getSession: async () => ({ data: { session: null }, error: null }),
@@ -28,6 +28,7 @@ const payload = { has_default: true, has_holdings: false, actions: [], action_no
   previews: [{ label: "Fake sleeve", allocation: "Fake holding 100%", allocation_display:[{name:"Fake holding",security_number:null,weight_text:null}], kind:null, change: "no", price_as_of: "2026-10-16", reason: null, error_code: null }],
   preview_caption: "Mock latest common eligible price caption", warnings: [], public_sleeves: [], timing: {} };
 const json = (value: unknown, status=200) => new Response(JSON.stringify(value), { status });
+const httpMessage=(status:number,reason=(text.requestErrors as Record<string,string>)[String(status)])=>text.httpFailure.replace('{status}',String(status)).replace('{reason}',reason);
 
 it.each(['This sleeve uses completed months only.','No common current-month price row is available for the preview.','An unmapped reason from a newer sleeve'])('keeps a mixed portfolio preview complete with a non-fatal reason: %s',async reason=>{
   const mixed={...payload,signals:[payload.signals[0],{...payload.signals[0],label:'No preview sleeve'}],
@@ -85,7 +86,7 @@ it('renders five preview columns, structured names and fixed labels while preser
   expect(details.textContent).toContain('Provisional only');
   expect(details.textContent).toContain(payload.preview_caption);
 });
-afterEach(() => { cleanup(); window.localStorage.clear(); mock.portfolios=[{id:"fixture",is_default:true,updated_at:"revision-1",payload:{name:"Fake portfolio"}}]; mock.response.mockReset(); vi.restoreAllMocks(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); window.localStorage.clear(); mock.portfolios=[{id:"fixture",is_default:true,updated_at:"revision-1",payload:{name:"Fake portfolio"}}]; mock.response.mockReset(); mock.portfolioResponse.mockReset(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 const plainSleeve = (asset: string, source: string, first: string, series: string) => ({
   model: `Fake plain ${asset}`,
@@ -282,13 +283,13 @@ it("renders unavailable reasons, stale warning and provisional rows without gues
 it("keeps an old report after failed refresh without exposing raw request errors", async () => {
   mock.response.mockImplementation(async () => json(payload)); render(<Page />); await screen.findByText(payload.caption);
   mock.response.mockResolvedValue(new Response("fake private error body", { status: 502 }));
-  fireEvent.click(screen.getByRole("button",{name:text.refresh})); await screen.findAllByText(text.refreshFailed);
+  fireEvent.click(screen.getByRole("button",{name:text.refresh})); await screen.findAllByText(httpMessage(502));
   expect(screen.getByText(payload.caption)).toBeTruthy(); expect(screen.queryByText("fake private error body")).toBeNull();
 });
 
 it.each([400, 401, 403, 404, 429, 500, 502, 503, 504])("shows a safe specific reason for HTTP %s", async status => {
   mock.response.mockResolvedValue(new Response("fake private details", { status })); render(<Page />);
-  await screen.findByText((text.requestErrors as Record<string, string>)[String(status)]);
+  await screen.findByText(httpMessage(status));
   expect(screen.queryByText("fake private details")).toBeNull();
 });
 
@@ -302,12 +303,12 @@ it("distinguishes connection failure from an unreadable successful response", as
 
 it.each(Object.entries(text.requestDetails))("recognizes only the safe server reason %s", async (detail, message) => {
   mock.response.mockResolvedValue(json({ detail }, detail.startsWith("Sign-in") ? 503 : 502));
-  render(<Page />); await screen.findByText(message);
+  render(<Page />); await screen.findByText(httpMessage(detail.startsWith("Sign-in") ? 503 : 502,message));
 });
 
 it.each(["fake private details", "toString", { private: "fake" }])("does not echo unrecognized JSON error details", async detail => {
   mock.response.mockResolvedValue(json({ detail }, 502)); render(<Page />);
-  await screen.findByText(text.requestErrors["502"]);
+  await screen.findByText(httpMessage(502));
   expect(screen.queryByText("fake private details")).toBeNull();
 });
 
@@ -420,8 +421,56 @@ it.each([
 it("a failed Refresh never overwrites the last complete saved result", async () => {
   const previous=stored();mock.response.mockResolvedValue(json({},502));
   render(signedPage());await waitFor(()=>expect(screen.getByRole("button",{name:text.refresh})).toHaveProperty("disabled",false));fireEvent.click(screen.getByRole("button",{name:text.refresh}));
-  await screen.findAllByText(text.refreshFailed);
+  await screen.findAllByText(httpMessage(502));
   expect(JSON.parse(window.localStorage.getItem(todayStorageKey("user-a"))!)).toEqual(previous);
+});
+
+it.each(['unavailable','not_ready'])('shows fresh good sleeves and a specific %s notice without saving a partial result',async status=>{
+  stored();const key=todayStorageKey('user-a'),saved=localStorage.getItem(key);
+  render(signedPage());await waitFor(()=>expect(screen.getByRole('button',{name:text.refresh})).toHaveProperty('disabled',false));
+  const reason=status==='not_ready' ? text.executionPending : 'Provider has not supplied the required prices';
+  const next={...payload,has_holdings:true,latest_caption:'Latest completed signal: 2026-11-30',monthly_action:'changed',
+    signals:[{...payload.signals[0],holding_display:[{name:'Fresh good allocation',security_number:null,weight_text:null}]},
+      {...payload.signals[0],label:'Gold Cross-Asset Israel',status_code:status,error_code:null,status:reason,holding_display:status==='not_ready' ? payload.signals[0].holding_display : []}],
+    actions:[{id:'TASE:999',fund:'Do not trade this partial plan',amount_text:'100',direction:'buy',moved_here:[]}],comparison:[],pot_total:100};
+  mock.response.mockImplementation(async()=>json(next));
+  fireEvent.click(screen.getByRole('button',{name:text.refresh}));
+  const notice=(status==='not_ready' ? text.sleeveNotReady : text.sleeveUnavailable)
+    .replace('{sleeve}','Gold Cross-Asset · Israel').replace('{reason}',reason);
+  await screen.findAllByText(notice);
+  expect(screen.getByText('Fresh good allocation')).toBeTruthy();
+  expect(screen.getAllByText(text.actions.unavailable).length).toBeGreaterThan(0);
+  expect(screen.queryByText('Do not trade this partial plan')).toBeNull();
+  expect(screen.queryByText(text.actions.changed)).toBeNull();
+  expect(screen.queryByText(text.refreshFailed)).toBeNull();
+  expect(screen.getByText(/Last complete result loaded/)).toBeTruthy();
+  expect(localStorage.getItem(key)).toBe(saved);
+});
+
+it('shows HTTP 500 on live Refresh while preserving the old result and its exact saved time',async()=>{
+  stored();const key=todayStorageKey('user-a'),saved=localStorage.getItem(key);
+  render(signedPage());await waitFor(()=>expect(screen.getByRole('button',{name:text.refresh})).toHaveProperty('disabled',false));
+  mock.response.mockImplementation(async()=>json({detail:'private stack trace'},500));
+  fireEvent.click(screen.getByRole('button',{name:text.refresh}));
+  await screen.findAllByText(httpMessage(500));
+  expect(mock.response).toHaveBeenCalledWith('/api/today?preview=false&live=true');
+  expect(screen.getByText(payload.caption)).toBeTruthy();
+  expect(screen.queryByText('private stack trace')).toBeNull();
+  expect(localStorage.getItem(key)).toBe(saved);
+});
+
+it.each(['http','connection','invalid'])('names a %s portfolio-check failure and does not request or replace Today',async kind=>{
+  stored();const key=todayStorageKey('user-a'),saved=localStorage.getItem(key);
+  render(signedPage());await waitFor(()=>expect(screen.getByRole('button',{name:text.refresh})).toHaveProperty('disabled',false));
+  if(kind==='http')mock.portfolioResponse.mockImplementation(async()=>json({detail:'private portfolio detail'},500));
+  else if(kind==='connection')mock.portfolioResponse.mockRejectedValue(new ApiError(0,'private connection detail'));
+  else mock.portfolioResponse.mockImplementation(async()=>json({not:'a portfolio list'}));
+  fireEvent.click(screen.getByRole('button',{name:text.refresh}));
+  const reason=kind==='http' ? httpMessage(500) : kind==='connection' ? text.requestErrors['0'] : text.portfolioInvalid;
+  await screen.findByText(text.portfolioFailure.replace('{reason}',reason));
+  expect(mock.response).not.toHaveBeenCalled();
+  expect(screen.getByText(payload.caption)).toBeTruthy();
+  expect(localStorage.getItem(key)).toBe(saved);
 });
 
 it("does not show another signed-in account's saved Today", async () => {
@@ -515,10 +564,16 @@ it.each(['http','partial'])('failed %s refreshes keep all three saved results an
   mock.response.mockImplementation(async(path:string)=>kind==='http' ? json({},502) : json(path==='/api/strategy-health' ? {reports:[],checks:{findings:[],proxies:[]}} : {...completePortfolio,monthly_action:'unavailable',previews:[]}));
   fireEvent.click(screen.getByRole('button',{name:text.refresh}));
   const details=screen.getByText(text.preview).closest('details')!;details.open=true;fireEvent(details,new Event('toggle'));
-  await waitFor(()=>expect(screen.getAllByText(text.refreshFailed)).toHaveLength(3));
+  if(kind==='http') await waitFor(()=>expect(screen.getAllByText(httpMessage(502))).toHaveLength(2));
+  else await screen.findAllByText(text.incompleteResult);
+  expect(screen.getByText(text.refreshFailed)).toBeTruthy(); // Health retains its own failure notice.
   for(const [key,value] of original)expect(localStorage.getItem(key)).toBe(value);
   expect(screen.getByText(completePortfolio.caption)).toBeTruthy();expect(screen.getByText('Complete saved health')).toBeTruthy();
-  expect(screen.getAllByText(/Loaded 01 Jan 2020, 11:40/)).toHaveLength(3);
+  if(kind==='http') expect(screen.getAllByText(/Loaded 01 Jan 2020, 11:40/)).toHaveLength(3);
+  else {
+    expect(screen.getAllByText(/Loaded 01 Jan 2020, 11:40/)).toHaveLength(2);
+    expect(screen.getByText(/Last complete result loaded 01 Jan 2020, 11:40/)).toBeTruthy();
+  }
 });
 
 it('clears all old sections when the saved default portfolio changes elsewhere',async()=>{

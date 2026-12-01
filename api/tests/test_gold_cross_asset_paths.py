@@ -96,7 +96,8 @@ def test_today_and_signals_keep_us_signal_if_tase_feed_fails(histories, monkeypa
     values = client.get("/api/today?preview=false", headers=AUTH).json()
     row = values["signals"][0]
     assert row["signal_details"]["Execution currency"] == "ILS"
-    assert row["status_code"] == "check_data"
+    assert row["status_code"] == "not_ready"
+    assert row["error_code"] is None
     assert row["holding_display"][0]["security_number"] == ("5140918" if risk_off else "5141627")
     payload = client.get("/api/signals", headers=AUTH, params={"label": label, "as_of": "2025-07-10"}).json()
     assert payload["current"]["available"] and payload["current"]["effective_start"] is None
@@ -108,6 +109,37 @@ def test_today_and_signals_keep_us_signal_if_tase_feed_fails(histories, monkeypa
     denied = client.get("/api/backtest/options", headers=AUTH, params={"label": label})
     assert denied.status_code == 400
     assert "actual fund" in denied.json()["detail"]
+
+
+@pytest.mark.parametrize('label',['Gold Cross-Asset','Gold Cross-Asset Israel'])
+def test_month_boundary_waits_for_execution_nav_without_losing_completed_signal(histories,monkeypatch,label):
+    prices,_=histories
+    prices[TACHLIT_HEDGED_GOLD_ASSET]=prices.GLD/100
+    prices['GOLD_CASH_IL']=1.
+    source={'prices':prices.loc[:'2025-06-30']}
+    monkeypatch.setattr(today,'utc_now',lambda:pd.Timestamp('2025-07-01',tz='UTC'))
+    monkeypatch.setattr(signals,'load_inputs',lambda definition:(source['prices'].loc[:,list(definition.model_class.data_assets)],pd.DataFrame(),[]))
+    monkeypatch.setattr(private_api,'portfolios',lambda _: [{'is_default':True,'payload':{
+        'name':'Month boundary','sleeves':[{'model':label,'weight':100}]}}])
+    monkeypatch.setattr(private_api,'workspace',lambda _: {'payload':{}})
+    today.RESULTS.warm.clear()
+    response=client.get('/api/today?preview=false&live=true',headers=AUTH)
+    assert response.status_code==200
+    before=response.json()
+    row=before['signals'][0]
+    assert before['issues']==[]
+    assert row['status_code']=='not_ready' and row['error_code'] is None
+    assert row['status']==today.WORDS['executionPending']
+    assert row['holding_display'] and row['regime']=='risk-on'
+    assert before['public_sleeves'][0]['current']['signal_date'].startswith('2025-06-30')
+    assert before['monthly_action']=='unavailable' and before['actions']==[]
+    # Publishing the actual execution session makes the same signal ready.
+    source['prices']=prices.loc[:'2025-07-01']
+    after=client.get('/api/today?preview=false&live=true',headers=AUTH).json()
+    assert after['signals'][0]['status_code']=='ok'
+    assert after['signals'][0]['holding_display']==row['holding_display']
+    assert after['signals'][0]['regime']==row['regime']
+    assert after['monthly_action']=='unchanged'
 
 
 def test_gold_backtest_and_compare_use_actual_execution_and_declared_benchmark(histories):
