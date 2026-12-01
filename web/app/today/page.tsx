@@ -19,8 +19,9 @@ type Allocation = { name: string; security_number: string | null; weight_text: s
 type Signal = { execution_pending?: boolean; signal_details?: Record<string, string>; display_name?: string; label: string | null; weight_text: string | null; holding_display: Allocation[]; regime: string | null; status_code: "ok" | "check_data" | "not_ready" | "unavailable"; holding: string | null; status: string | null; error_code: string | null };
 type Comparison = { id: string; Fund: string; "Target %": number | null; "Actual %": number | null; "Gap (₪)": number | null; Status: string; price_as_of?: string | null; price_fresh?: boolean };
 type Action = { id: string; fund: string; amount_text: string; direction: "buy" | "over"; moved_here: string[] };
+type Estimate = {id:string;fund:string;amount_text:string|null;direction:"buy"|"over"|null;price_as_of:string|null;reason_code:keyof typeof text.estimateReasons|null};
 type Preview = { label: string | null; allocation: string | null; allocation_display?: Allocation[]; kind?: keyof typeof text.previewKinds | null; change: "yes" | "no" | null; price_as_of: string | null; reason: string | null; error_code: string | null };
-type Today = { has_default: boolean; has_holdings: boolean; caption: string | null; issues: string[]; signals: Signal[]; comparison: Comparison[] | null; actions: Action[]; action_notice: keyof typeof text.actionNotices | null; pot_total: number | null;
+type Today = { estimates?:Estimate[]; has_default: boolean; has_holdings: boolean; caption: string | null; issues: string[]; signals: Signal[]; comparison: Comparison[] | null; actions: Action[]; action_notice: keyof typeof text.actionNotices | null; pot_total: number | null;
   monthly_action: "changed" | "unchanged" | "unavailable"; latest_caption: string | null; stale: boolean;
   previews: Preview[]; preview_caption: string | null; warnings: string[];
   public_sleeves: HistorySleeve[]; timing: unknown };
@@ -167,6 +168,17 @@ function TodayView({ userId, portfolio, scopeReady, metadataBusy, refreshVersion
         {value.comparison && <details><summary>{text.fullComparison}</summary><div className="signal-table-scroll today-sleeve-table"><table aria-label={text.fullComparison}><thead><tr><th>{text.fund}</th><th>{text.securityNumber}</th><th>{text.target}</th><th>{text.now}</th><th>{text.gap}</th><th>{text.priceDate}</th></tr></thead><tbody>
           {value.comparison.map(row => <tr key={row.id}><td>{fundName(row.id, row.Fund)}</td><td>{row.id.split(":")[1] ?? text.noSecurityNumber}</td><td>{row["Target %"] === null ? text.dash : fmt.percent(row["Target %"])}</td><td>{row["Actual %"] === null ? text.dash : fmt.percent(row["Actual %"])}</td><td>{row["Gap (₪)"] === null ? text.cannotPrice : fmt.number(row["Gap (₪)"], true)}</td><td>{row.price_as_of && !row.price_fresh ? fmt.date(row.price_as_of) : text.dash}</td></tr>)}
         </tbody></table></div></details>}</>}</section>
+      {!!value.estimates?.length && <section><h2>{text.estimatedTrades}</h2><p>{text.estimateRecording}</p>
+        <div className="signal-table-scroll"><table aria-label={text.estimatedTrades}>
+          <thead><tr><th>{text.fund}</th><th>{text.securityNumber}</th><th>{text.buy}</th><th>{text.aboveTarget}</th><th>{text.priceDate}</th></tr></thead>
+          <tbody>{value.estimates.map(row=><tr key={row.id}>
+            <td>{fundName(row.id,row.fund)}</td><td>{row.id.split(":")[1] ?? text.noSecurityNumber}</td>
+            <td>{row.direction==="buy" ? row.amount_text : text.dash}</td><td>{row.direction==="over" ? row.amount_text : text.dash}</td>
+            <td>{row.price_as_of && <div>{text.estimateLabel.replace("{date}",fmt.date(row.price_as_of))}</div>}
+              {row.reason_code && <div>{text.estimateReasons[row.reason_code]}</div>}</td>
+          </tr>)}</tbody>
+        </table></div>
+      </section>}
       {value.signals.some(row => /^(Century Momentum|Inflation Compass)/.test(row.label ?? "")) && <StrategyHealth automatic compact savedScope={savedScope} deviceResults deferLoad={!scopeReady} refreshVersion={refreshVersion} beforeRefresh={beforeRefresh} />}
       <details ref={previewPanel} onToggle={event=>{if(event.currentTarget.open)void preview();}}><summary>{text.preview}</summary>
         <button className="btn btn-secondary" aria-label={text.refreshPreview} disabled={previewBusy || !scopeReady} onClick={() => void beforeRefresh().then(ok=>{if(ok)void preview(true);}).catch(failure=>setPreviewError(failureReason(failure)))}>{text.refresh}</button>
