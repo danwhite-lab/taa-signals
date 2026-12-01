@@ -24,11 +24,19 @@ export function displayableToday(value: unknown): boolean {
       && (row.allocation_display === undefined || allocations(row.allocation_display)))
     && array(value.actions) && value.actions.every(row=>object(row) && typeof row.id === "string"
       && typeof row.fund === "string" && typeof row.amount_text === "string" && array(row.moved_here))
+    && (value.estimates === undefined || (array(value.estimates) && value.estimates.every(row=>object(row)
+      && typeof row.id === "string" && typeof row.fund === "string" && nullableString(row.amount_text)
+      && nullableString(row.price_as_of) && nullableString(row.reason_code)
+      && [null,"buy","over"].includes(row.direction as string | null)
+      && (row.amount_text == null
+        ? ["no_published_price","portfolio_unpriced","fx_unavailable"].includes(String(row.reason_code))
+        : typeof row.price_as_of === "string" && row.reason_code == null && ["buy","over"].includes(String(row.direction))))))
     && (value.comparison === null || (array(value.comparison) && value.comparison.every(row=>object(row)
       && typeof row.id === "string" && typeof row.Fund === "string")));
 }
 
 export function completeToday(value: unknown): boolean {
+  if(object(value) && value.estimates !== undefined && (!array(value.estimates) || value.estimates.length)) return false;
   if (!object(value) || value.has_default !== true || typeof value.has_holdings !== "boolean"
       || typeof value.caption !== "string" || typeof value.latest_caption !== "string"
       || (value.comparison !== null && !array(value.comparison))

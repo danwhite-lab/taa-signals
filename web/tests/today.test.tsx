@@ -13,7 +13,7 @@ vi.mock("../lib/supabaseBrowser", () => ({ supabaseBrowser: () => ({ auth: {
 import Page from "../app/today/page";
 import AuthGate, { SignedInUserContext } from "../components/AuthGate";
 import { activateDeviceUser, syncPortfolio } from "../lib/device-results";
-import { todayStorageKey, loadedTodayTime, completePreview } from "../lib/today-local-result";
+import { todayStorageKey, loadedTodayTime, completePreview, completeToday } from "../lib/today-local-result";
 import { ApiError } from "../lib/api";
 import { historyTable, historyCsv } from "../app/today/history-sources";
 
@@ -484,6 +484,34 @@ it('shows a complete signal normally while only its execution price is pending',
   expect(screen.queryByRole('table',{name:text.whatToDo})).toBeNull();
   expect(screen.queryByRole('table',{name:text.fullComparison})).toBeNull();
   expect(localStorage.getItem(key)).toBe(saved);
+});
+
+it.each([true,false])('shows dated indicative amounts only when a published NAV exists: %s',async priced=>{
+  stored();const key=todayStorageKey('user-a'),saved=localStorage.getItem(key);
+  render(signedPage());await waitFor(()=>expect(screen.getByRole('button',{name:text.refresh})).toHaveProperty('disabled',false));
+  const next={...payload,has_holdings:true,monthly_action:'unavailable',action_notice:'cannot_price',
+    signals:[{...payload.signals[0],label:'Gold Cross-Asset Israel',regime:'risk-off',execution_pending:true,status_code:'not_ready',status:text.executionPending}],
+    estimates:[{id:'TASE:5140918',fund:'Pending cash fund',amount_text:priced?'about ₪1,000':null,
+      direction:priced?'buy':null,price_as_of:priced?'2026-11-30':null,reason_code:priced?null:'no_published_price'}]};
+  mock.response.mockImplementation(async()=>json(next));
+  fireEvent.click(screen.getByRole('button',{name:text.refresh}));
+  const table=within(await screen.findByRole('table',{name:text.estimatedTrades}));
+  expect(table.getByText('Pending cash fund')).toBeTruthy();
+  expect(screen.getByText(text.estimateRecording)).toBeTruthy();
+  expect(within(screen.getByRole('table',{name:text.sleeveSignals})).getByText('risk-off')).toBeTruthy();
+  if(priced){
+    expect(table.getByText('about ₪1,000')).toBeTruthy();
+    expect(table.getByText(text.estimateLabel.replace('{date}','30 Nov 2026'))).toBeTruthy();
+  }else{
+    expect(table.getByText(text.estimateReasons.no_published_price)).toBeTruthy();
+    expect(table.queryByText(/about ₪/)).toBeNull();
+    const cells=table.getAllByRole('row')[1].querySelectorAll('td');
+    expect(cells[2].textContent).toBe(text.dash);expect(cells[3].textContent).toBe(text.dash);
+  }
+  expect(screen.queryByRole('table',{name:text.whatToDo})).toBeNull();
+  expect(localStorage.getItem(key)).toBe(saved);
+  expect(completeToday({...next,monthly_action:'changed',action_notice:null,comparison:[],
+    signals:next.signals.map(row=>({...row,status_code:'ok',execution_pending:false}))})).toBe(false);
 });
 
 it.each(['http','connection','invalid'])('names a %s portfolio-check failure and does not request or replace Today',async kind=>{

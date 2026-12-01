@@ -226,6 +226,17 @@ def preview_kind(reason):
     }.get(reason, "no_preview" if reason is not None else None)
 
 
+def published_quote_available(quote, clock):
+    """Display estimates need a real, dated observation, never an invented NAV."""
+    try:
+        stamp = pd.Timestamp(quote["as_of"])
+        return (not quote.get("error") and not pd.isna(stamp)
+                and stamp.tz_localize(None).normalize() <= clock.tz_localize(None).normalize()
+                and finite(quote["price"], positive=True) > 0)
+    except (KeyError, ValueError, TypeError, OverflowError):
+        return False
+
+
 def compose(portfolios, account, code, clock=None, include_preview=True):
     """Fresh private composition, never passed to ResultCache or a save helper."""
     started = perf_counter()
@@ -301,8 +312,7 @@ def compose(portfolios, account, code, clock=None, include_preview=True):
             current_weights_by_model[label] = signal["weights"]
             if signal.get("execution_pending"):
                 result["action_notice"] = "cannot_price"
-            else:
-                valid_sleeves.append({"name": label, "weight": weight, "currency": public["currency"], "target_weights": signal["weights"]})
+            valid_sleeves.append({"name": label, "weight": weight, "currency": public["currency"], "target_weights": signal["weights"]})
         elif weight is not None:
             row["status"] = public["reason"]
             if public.get("not_ready"):
@@ -316,8 +326,12 @@ def compose(portfolios, account, code, clock=None, include_preview=True):
             "price_as_of": pd.Timestamp(projected["price_as_of"]).date().isoformat() if projected else None,
             "reason": public["preview_reason"], "error_code": None})
     saved_total_weight = total_weight(normalized) if all_weights else None
-    valid = len(valid_sleeves) == len(saved_sleeves) and saved_total_weight is not None and abs(saved_total_weight - 100.0) < 1e-9
-    if valid and has_holdings:
+    signals_complete = len(valid_sleeves) == len(saved_sleeves) and saved_total_weight is not None and abs(saved_total_weight - 100.0) < 1e-9
+    execution_pending = any(row.get("execution_pending") for row in result["signals"])
+    valid = signals_complete and not execution_pending
+    estimated = signals_complete and execution_pending and all(
+        not row["error_code"] and (row["status_code"] == "ok" or row.get("execution_pending")) for row in result["signals"])
+    if (valid or estimated) and has_holdings:
         try:
             instruments, targets = combined_targets(valid_sleeves)
             instruments.update({key: {field: row[field] for field in ("id", "identifier", "market", "currency", "label")}
@@ -327,7 +341,10 @@ def compose(portfolios, account, code, clock=None, include_preview=True):
             excluded = excluded_holdings(account, targets, anchor_map)
             visible = set(targets) | set(account["positions"])
             relevant = set(targets) | {key for key, row in account["positions"].items() if number(row["units"])}
-            quotes = {key: market.unit_quote(instruments[key], account["positions"].get(key, {})) for key in sorted(visible)}
+            # Estimates use published observations, not a user-entered manual
+            # execution price. Normal plan quoting keeps its existing behavior.
+            quotes = {key: market.unit_quote(instruments[key], {} if estimated else account["positions"].get(key, {})) for key in sorted(visible)}
+            unpriced = {key for key in relevant - excluded if not published_quote_available(quotes[key], clock)} if estimated else set()
             uses_usd = any(instruments[key]["currency"] == "USD" for key in relevant - excluded)
             fx = market.fx_quote(account) if uses_usd else {"price": "1", "fresh": True}
             other_fx = valuations(instruments[key]["currency"] for key in relevant - excluded)
@@ -335,10 +352,16 @@ def compose(portfolios, account, code, clock=None, include_preview=True):
             if other_fx:
                 result["other_fx"] = other_fx
             missing_held = {key for key in relevant - excluded if number(account["positions"].get(key, {}).get("units", 0))
-                            and (quotes[key].get("error") or quotes[key].get("price") is None
+                            and (key in unpriced or quotes[key].get("error") or quotes[key].get("price") is None
                                  or (instruments[key]["currency"] in other_fx and not rates[instruments[key]["currency"]]))}
             if missing_held or fx.get("error") or fx.get("price") is None:
-                result["comparison"] = [{"id": key, "Fund": instruments[key]["label"], "Target %": targets.get(key, 0),
+                if estimated:
+                    result["estimates"] = [{"id": key, "fund": instruments[key]["label"], "amount_text": None,
+                        "direction": None, "price_as_of": quotes[key].get("as_of") if key not in unpriced else None,
+                        "reason_code": "no_published_price" if key in unpriced else "portfolio_unpriced" if missing_held else "fx_unavailable"}
+                        for key in sorted(visible - excluded) if not account["positions"].get(key, {}).get("companion_of")]
+                else:
+                    result["comparison"] = [{"id": key, "Fund": instruments[key]["label"], "Target %": targets.get(key, 0),
                                          "Actual %": None, "Gap (₪)": None, "Status": "Cannot price",
                                          "price_as_of": quotes[key].get("as_of"), "price_fresh": quotes[key].get("fresh")}
                                         for key in sorted(visible - excluded) if not account["positions"].get(key, {}).get("companion_of")]
@@ -352,8 +375,16 @@ def compose(portfolios, account, code, clock=None, include_preview=True):
                         continue
                     row.update(price_as_of=quotes.get(key, {}).get("as_of"), price_fresh=quotes.get(key, {}).get("fresh"))
                     rows.append(row)
-                result["comparison"], result["pot_total"] = rows, float(total)
                 threshold = float(total) * .01
+                if estimated:
+                    result["estimates"] = [{"id": row["id"], "fund": row["Fund"],
+                        "amount_text": None if row["id"] in unpriced else WORDS["estimateAmount"].format(amount=f'{abs(row["Gap (₪)"]):,.0f}'),
+                        "direction": None if row["id"] in unpriced else "buy" if row["Gap (₪)"] > 0 else "over",
+                        "price_as_of": quotes[row["id"]].get("as_of") if row["id"] not in unpriced else None,
+                        "reason_code": "no_published_price" if row["id"] in unpriced else None}
+                        for row in rows if row["id"] in unpriced or (row.get("Gap (₪)") is not None and abs(row["Gap (₪)"]) > threshold)]
+                else:
+                    result["comparison"], result["pot_total"] = rows, float(total)
                 actions = []
                 for row in sorted(rows, key=lambda item: abs(item.get("Gap (₪)") or 0), reverse=True):
                     gap = row.get("Gap (₪)")
@@ -365,8 +396,9 @@ def compose(portfolios, account, code, clock=None, include_preview=True):
                     actions.append({"id": row["id"], "fund": row["Fund"],
                                     "amount_text": f"about ₪{abs(gap):,.0f}",
                                     "direction": "buy" if gap > 0 else "over", "moved_here": moved_here})
-                result["actions"] = actions
-                if not actions:
+                if not estimated:
+                    result["actions"] = actions
+                if not actions and not estimated:
                     result["action_notice"] = "nothing_to_do"
         except Exception:
             result["comparison"] = None
