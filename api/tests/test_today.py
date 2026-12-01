@@ -289,6 +289,23 @@ def test_today_row_status_uses_each_signal_age_without_changing_portfolio_stale(
     assert row["status"] == "Mock unavailable"
 
 
+def test_missing_completed_month_is_not_ready_without_reusing_an_older_signal(frozen,monkeypatch):
+    reason='No complete monthly price row is available for 2024-05-31.'
+    monkeypatch.setattr(page,'portfolio_signal',lambda *a,**k:(None,reason))
+    prices,metadata,warnings=frozen[1]['HAA-Simple']
+    with pytest.raises(page.Unavailable) as failure:
+        page.build_sleeve(page.definition_for_label('HAA-Simple'),prices,metadata,[],False,clock=CLOCK)
+    pending=failure.value.payload
+    assert pending['current'] is None and pending['not_ready'] is True
+    pending.update(cache={'warnings':[],'hit':False},fallback_warnings=[],timing={})
+    monkeypatch.setattr(page,'public_sleeve',lambda *a:pending)
+    result=page.compose(fake_portfolio(['HAA-Simple']),None,'code',CLOCK)
+    assert result['signals'][0]['status_code']=='not_ready'
+    assert result['signals'][0]['status']==reason
+    assert result['signals'][0]['holding_display']==[]
+    assert result['monthly_action']=='unavailable' and result['actions']==[]
+
+
 @pytest.mark.parametrize("reason,kind", [
     ("This sleeve is held continuously and has no next-month timing preview.", "always_held"),
     ("This sleeve uses completed daily signals, not a next-month preview. Review its daily Signals page.", "daily_signals"),

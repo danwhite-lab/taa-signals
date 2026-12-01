@@ -5,6 +5,29 @@ export const todayStorageKey = (userId: string) => resultKey({userId, portfolio:
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const array = (value: unknown): value is unknown[] => Array.isArray(value);
 
+// Partial responses may be displayed, but only completeToday may authorize a
+// device save. Check the fields used by the renderer before showing any rows.
+export function displayableToday(value: unknown): boolean {
+  const nullableString = (part: unknown) => part == null || typeof part === "string";
+  const allocations = (parts: unknown) => array(parts) && parts.every(part=>object(part) && typeof part.name === "string");
+  return object(value) && typeof value.has_default === "boolean" && typeof value.has_holdings === "boolean"
+    && nullableString(value.caption) && nullableString(value.latest_caption) && typeof value.stale === "boolean"
+    && ["changed","unchanged","unavailable"].includes(String(value.monthly_action))
+    && array(value.issues) && value.issues.every(key=>typeof key === "string")
+    && array(value.warnings) && value.warnings.every(warning=>typeof warning === "string")
+    && array(value.public_sleeves) && value.public_sleeves.every(object)
+    && array(value.signals) && value.signals.every(row=>object(row) && nullableString(row.label)
+      && nullableString(row.status) && nullableString(row.error_code) && nullableString(row.regime)
+      && ["ok","check_data","not_ready","unavailable"].includes(String(row.status_code)) && allocations(row.holding_display))
+    && array(value.previews) && value.previews.every(row=>object(row) && nullableString(row.label)
+      && nullableString(row.reason) && nullableString(row.price_as_of)
+      && (row.allocation_display === undefined || allocations(row.allocation_display)))
+    && array(value.actions) && value.actions.every(row=>object(row) && typeof row.id === "string"
+      && typeof row.fund === "string" && typeof row.amount_text === "string" && array(row.moved_here))
+    && (value.comparison === null || (array(value.comparison) && value.comparison.every(row=>object(row)
+      && typeof row.id === "string" && typeof row.Fund === "string")));
+}
+
 export function completeToday(value: unknown): boolean {
   if (!object(value) || value.has_default !== true || typeof value.has_holdings !== "boolean"
       || typeof value.caption !== "string" || typeof value.latest_caption !== "string"

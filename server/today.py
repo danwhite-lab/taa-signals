@@ -116,6 +116,9 @@ def build_sleeve(definition, prices, metadata, warnings, include_preview=True, *
     result = {"model": definition.label, "currency": definition.execution_currency,
               "current": None, "reason": reason, "preview": None, "preview_reason": None,
               "metadata": table(metadata), "warnings": list(warnings), "data_ranges": table(signals_page.data.date_ranges(prices))}
+    if signal is None and reason and reason.startswith((
+            "No complete monthly price row is available for", "No actionable signal: missing completed-month price data")):
+        result["not_ready"] = True
     if getattr(model, "actual_history_only", False):
         assets = getattr(model, "data_assets", ASSETS)
         provenance = plain_holding_provenance(metadata, assets)
@@ -139,7 +142,7 @@ def build_sleeve(definition, prices, metadata, warnings, include_preview=True, *
             result["current"]["signal_details"] = strategy.signal_details(decision)
             if signals_page.observed_execution_date(strategy, prices, pd.Timestamp(decision.name), decision) is None:
                 result["current"]["execution_pending"] = True
-                result["current"]["status"] = "Scheduled execution price or NAV unavailable."
+                result["current"]["status"] = WORDS["executionPending"]
     if not include_preview:
         result = clean(result)
         if warnings or signal is None: raise Unavailable(result)
@@ -289,7 +292,8 @@ def compose(portfolios, account, code, clock=None, include_preview=True):
             if "signal_details" in signal:
                 row["signal_details"] = signal["signal_details"]
                 if signal.get("execution_pending"):
-                    row["status_code"] = "check_data"
+                    row["status_code"] = "not_ready"
+                    row["execution_pending"] = True
             decision = signal["decision"]
             signal_dates.append(pd.Timestamp(signal["signal_date"]))
             if bool(decision.get("trade", False)):
@@ -301,6 +305,8 @@ def compose(portfolios, account, code, clock=None, include_preview=True):
                 valid_sleeves.append({"name": label, "weight": weight, "currency": public["currency"], "target_weights": signal["weights"]})
         elif weight is not None:
             row["status"] = public["reason"]
+            if public.get("not_ready"):
+                row["status_code"] = "not_ready"
         result["signals"].append(row)
         projected = public["preview"]
         result["previews"].append({"label": label, "allocation": projected["allocation"] if projected else None,
@@ -365,7 +371,7 @@ def compose(portfolios, account, code, clock=None, include_preview=True):
         except Exception:
             result["comparison"] = None
             result["action_notice"] = "valuation_failed"
-    result["monthly_action"] = "changed" if changed_models else "unchanged" if valid else "unavailable"
+    result["monthly_action"] = ("changed" if changed_models else "unchanged") if valid else "unavailable"
     if signal_dates:
         newest_signal_date = max(signal_dates)
         result["latest_caption"] = f"Latest completed signal: {newest_signal_date:%Y-%m-%d}"
