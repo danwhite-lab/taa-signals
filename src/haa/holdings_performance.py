@@ -1,12 +1,14 @@
 """Approximate personal returns from explicit, dated account checkpoints."""
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import hashlib
 import json
 import math
 
 MAX_EVENTS = 1000
+ROLLING_DAYS = 30
+TRACKER_FIELDS = {'version', 'baseline', 'last_trade', 'latest', 'events', 'paused'}
 
 
 def amount(value):
@@ -51,7 +53,7 @@ def valuation(account, quotes, rates, at):
 
 
 def validate(tracker):
-    if not isinstance(tracker, dict) or set(tracker) != {'version', 'baseline', 'last_trade', 'latest', 'events', 'paused'} or type(tracker['version']) is not int or tracker['version'] != 1:
+    if not isinstance(tracker, dict) or (set(tracker) - {'daily'}) != TRACKER_FIELDS or type(tracker['version']) is not int or tracker['version'] != 1:
         raise ValueError('invalid_tracking')
     events = tracker['events']
     if not isinstance(events, list) or len(events) > MAX_EVENTS:
@@ -96,6 +98,26 @@ def validate(tracker):
             raise ValueError('invalid_tracking')
         for value in event['funds'].values():
             amount(value)
+    # Older accounts have no daily checkpoints. Accept them without an
+    # account migration; only genuine valuations can seed their history.
+    daily = tracker.get('daily', [])
+    if not isinstance(daily, list) or len(daily) > ROLLING_DAYS + 1:
+        raise ValueError('invalid_tracking')
+    latest_at = instant(tracker['latest']['at'])
+    baseline_at = instant(tracker['baseline']['at'])
+    cutoff = latest_at.date() - timedelta(days=ROLLING_DAYS)
+    prev_day, prev_index = None, 0
+    for point in daily:
+        if not isinstance(point, dict) or set(point) != {'at', 'total', 'event_index'}:
+            raise ValueError('invalid_tracking')
+        at = instant(point['at'])
+        day, index = at.date(), point['event_index']
+        if (not baseline_at <= at <= latest_at or day < cutoff or (prev_day is not None and day <= prev_day)
+                or type(index) is not int or not prev_index <= index <= len(events) or amount(point['total']) < 0):
+            raise ValueError('invalid_tracking')
+        if (index and instant(events[index - 1]['at']) > at) or (index < len(events) and instant(events[index]['at']) < at):
+            raise ValueError('invalid_tracking')
+        prev_day, prev_index = day, index
     if tracker['paused'] not in (None, 'change_unpriced', 'event_limit'):
         raise ValueError('invalid_tracking')
     return tracker
@@ -107,6 +129,32 @@ def start(point):
     return {'version': 1, 'baseline': deepcopy(point), 'last_trade': None, 'latest': deepcopy(point), 'events': [], 'paused': None}
 
 
+def checkpoint_order(point):
+    return instant(point['at']), point['event_index']
+
+
+def remember_daily(tracker, point):
+    """Keep the latest real account value per UTC day, without copying positions."""
+    cutoff = instant(point['at']).date() - timedelta(days=ROLLING_DAYS)
+    daily = {}
+    for saved in (tracker['baseline'], tracker['last_trade'], *tracker.get('daily', []), tracker['latest'], point):
+        if saved is None:
+            continue
+        day = instant(saved['at']).date()
+        if day >= cutoff and (day not in daily or checkpoint_order(saved) >= checkpoint_order(daily[day])):
+            daily[day] = {key: saved[key] for key in ('at', 'total', 'event_index')}
+    tracker['daily'] = [daily[day] for day in sorted(daily)]
+
+
+def rolling_period(tracker):
+    target = instant(tracker['latest']['at']).date() - timedelta(days=ROLLING_DAYS)
+    candidates = (*tracker.get('daily', []), tracker['baseline'], tracker['last_trade'])
+    point = max((p for p in candidates if p is not None and instant(p['at']).date() == target),
+                key=checkpoint_order, default=None)
+    # Do not substitute an older or newer day or backfill from today's holdings.
+    return period(tracker, point) if point is not None else None
+
+
 def update(tracker, point):
     result = deepcopy(validate(tracker))
     if result['paused']:
@@ -115,6 +163,7 @@ def update(tracker, point):
         raise ValueError('invalid_tracking')
     point = deepcopy(point)
     point['event_index'] = len(result['events'])
+    remember_daily(result, point)
     result['latest'] = point
     return result
 
@@ -144,6 +193,7 @@ def changed(old, new, quotes, rates, at, external=None, fund_flows=None):
         tracker['events'].append({'at': after['at'], 'external': str(amount(external)),
                                   'funds': {key: str(amount(value)) for key, value in flows.items()}, 'trade': trade})
         after['event_index'] = len(tracker['events'])
+        remember_daily(tracker, after)
         tracker['latest'] = after
         if trade:
             tracker['last_trade'] = deepcopy(after)
@@ -200,7 +250,8 @@ def summary(account):
         if last:
             keys |= set(last['holdings'])
         return {'started': True, 'as_of': latest['at'], 'value_ils': float(amount(latest['total'])),
-                'overall': period(tracker, baseline), 'last_trade': period(tracker, last) if last else None,
+                'overall': period(tracker, baseline), 'last_30_days': rolling_period(tracker),
+                'last_trade': period(tracker, last) if last else None,
                 'holdings': [{'id': key, 'label': (latest['holdings'].get(key) or baseline['holdings'].get(key) or last['holdings'][key])['label'],
                     'value_ils': float(amount(latest['holdings'].get(key, {}).get('value', 0))),
                     'price_date': latest['holdings'].get(key, {}).get('price_date'),

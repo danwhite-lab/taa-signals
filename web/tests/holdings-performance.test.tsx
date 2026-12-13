@@ -124,3 +124,13 @@ it('requires confirmation before replacing an existing baseline',async()=>{
   await waitFor(()=>expect(mock.response).toHaveBeenCalledTimes(2));
   expect(JSON.parse(mock.response.mock.calls[1][1].body)).toMatchObject({action:'start',confirm_restart:true});
 });
+
+it('adds an aligned 30-day row only when an actual window is available',async()=>{
+  mock.response.mockImplementation(async()=>reply({...result,performance:{...result.performance,
+    as_of:'2026-02-02',last_30_days:{...period,since:'2026-01-03',gain_ils:0,return:0}}}));
+  render(signed(<HoldingsPerformance/>));
+  const label=await screen.findByText(words.rolling30);
+  expect([...label.parentElement!.querySelectorAll('dd span')].map(value=>value.textContent)).toEqual(['₪0.00','0.00%']);
+  const labels=[...label.closest('dl')!.querySelectorAll('dt')].map(node=>node.textContent);
+  expect(labels).toEqual([words.accountValue,'Gain/loss since 1 Jan 2026',words.rolling30,words.lastUpdated]);
+});
