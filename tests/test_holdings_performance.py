@@ -100,3 +100,54 @@ def test_new_fund_return_starts_at_purchase_not_months_of_uninvested_tracking():
     assert result['gain_ils']==10
     assert result['return']==pytest.approx(.01)
     assert result['since'].startswith('2026-11-01')
+
+
+def refresh(book, at, price='10'):
+    book['performance'] = p.update(book['performance'], p.valuation(book, prices(price, at[:10]), {}, at))
+    return p.summary(book)
+
+
+def test_rolling_return_reuses_existing_baseline_without_restart_and_requires_exact_day():
+    book = tracked('0', '100')  # Legacy data starts without a history list.
+    assert 'daily' not in book['performance']
+    assert refresh(book, '2026-01-30', '11')['last_30_days'] is None
+    recent = refresh(book, '2026-01-31', '12')['last_30_days']
+    assert recent['since'].startswith('2026-01-01')
+    assert recent['gain_ils'] == 200
+    assert recent['return'] == pytest.approx(.2)
+    # No 2 January snapshot: do not call a 31-day return a 30-day return.
+    assert refresh(book, '2026-02-01', '12')['last_30_days'] is None
+    assert refresh(book, '2026-03-01', '13')['last_30_days']['since'].startswith('2026-01-30')
+
+
+def test_rolling_uses_latest_checkpoint_on_reference_day_and_excludes_cash_flows():
+    old = tracked('200', '100')
+    refresh(old, '2026-01-10T08:00:00Z', '10')
+    refresh(old, '2026-01-10T18:00:00Z', '12')
+    deposited = deepcopy(old)
+    deposited['cash_ils'] = '500'
+    p.changed(old, deposited, prices('12', '2026-01-20'), {}, '2026-01-20')
+    withdrawn = deepcopy(deposited)
+    withdrawn['cash_ils'] = '400'
+    p.changed(deposited, withdrawn, prices('12', '2026-01-25'), {}, '2026-01-25')
+    recent = refresh(withdrawn, '2026-02-09T18:00:00Z', '13')['last_30_days']
+    assert recent['since'] == '2026-01-10T18:00:00+00:00'
+    assert recent['net_flow_ils'] == 200
+    assert recent['gain_ils'] == 100
+    assert recent['return'] == pytest.approx(100 / (1400 + 300 * 20.75/30 - 100 * 15.75/30))
+    assert p.summary(withdrawn)['overall']['gain_ils'] == 300
+
+
+def test_daily_history_stays_small_and_restart_clears_it():
+    from datetime import date, timedelta
+
+    book = tracked()
+    for days in range(1, 70):
+        refresh(book, (date(2026, 1, 1) + timedelta(days=days)).isoformat())
+    tracker = book['performance']
+    assert len(tracker['daily']) == 31
+    assert all(set(point) == {'at', 'total', 'event_index'} for point in tracker['daily'])
+    assert p.summary(book)['last_30_days']['gain_ils'] == 0
+    assert tracker['baseline']['at'].startswith('2026-01-01')
+    book['performance'] = p.start(tracker['latest'])
+    assert p.summary(book)['last_30_days'] is None

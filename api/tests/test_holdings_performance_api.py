@@ -88,3 +88,21 @@ def test_invalid_tracking_and_stale_workspace_revision_are_not_saved(book,monkey
     def conflict(*args):raise RuntimeError('CAS conflict')
     monkeypatch.setattr(private_api.sync,'save_holdings_workspace',conflict)
     assert post(remote,'start').status_code==409 and writes==[]
+
+
+def test_saved_rolling_history_survives_refresh_and_get_does_not_write(book, monkeypatch):
+    remote, writes = book
+    assert post(remote, 'start').json()['performance']['last_30_days'] is None
+    monkeypatch.setattr(page.market, 'utc_now', lambda: '2026-01-02T00:00:00+00:00')
+    assert post(remote, 'refresh').status_code == 200
+    monkeypatch.setattr(page.market, 'utc_now', lambda: '2026-01-15T00:00:00+00:00')
+    assert post(remote, 'flow', amount_ils='200').status_code == 200
+    monkeypatch.setattr(page.market, 'utc_now', lambda: '2026-02-01T00:00:00+00:00')
+    result = post(remote, 'refresh')
+    assert result.status_code == 200, result.text
+    rolling = result.json()['performance']['last_30_days']
+    assert rolling['since'].startswith('2026-01-02')
+    assert rolling['gain_ils'] == rolling['return'] == 0
+    assert rolling['net_flow_ils'] == 200
+    assert client.get('/api/holdings-performance', headers=HEADERS).json()['performance']['last_30_days'] == rolling
+    assert len(writes) == 4
