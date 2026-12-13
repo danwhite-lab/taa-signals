@@ -13,7 +13,9 @@ vi.mock("../lib/supabaseBrowser", () => ({ supabaseBrowser: () => ({ auth: {
   onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
 } }) }));
 import Page from "../app/rebalance-holdings/page";
-import AuthGate from "../components/AuthGate";
+import AuthGate, {SignedInUserContext} from "../components/AuthGate";
+import {readSavedRebalance, saveRebalance} from "../lib/rebalance-local-result";
+import {loadedTodayTime} from "../lib/today-local-result";
 import { RebalanceError } from "../lib/rebalanceApi";
 
 const item = { id: "US:GLD", identifier: "GLD", market: "US", currency: "USD", label: "Fake gold" };
@@ -29,6 +31,95 @@ const state = { workspace_revision: 1, allocation_mode: "proportional", account_
 const candidate = { ...state.account, last_operation_id: "fake-operation", revision: 1 };
 const preview = { account: candidate, preview: [{ Fund: item.label, "Units to save": "2.00" }], errors: [] };
 const plan = { id: "fake-plan", orders: [{ id: item.id, units: 2, estimated_ils: "70" }], leftover_ils: "5" };
+const signedPage = () => <SignedInUserContext.Provider value="rebalance-user"><Page/></SignedInUserContext.Provider>;
+
+it("shows a saved Rebalance immediately without loading prices or targets on open", () => {
+  const loadedAt = saveRebalance("rebalance-user", state)!;
+  render(signedPage());
+  expect(screen.getByLabelText(text.columns.Units+' '+item.id).getAttribute("value")).toBe("2");
+  expect(screen.getByText(text.loaded.replace("{time}", loadedTodayTime(loadedAt)))).toBeTruthy();
+  expect(mock.request).not.toHaveBeenCalled();
+  expect(mock.save).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", {name:text.steps.action}));
+  expect(screen.queryByRole("heading", {name:text.buyList})).toBeNull();
+  expect(screen.queryByRole("button", {name:text.record})).toBeNull();
+});
+
+it("loads and saves normally on the first visit, then restores only saved holdings, never the local draft", async () => {
+  mock.request.mockResolvedValue(state);
+  const first = render(signedPage());
+  await screen.findByText(text.holdings);
+  expect(mock.request).toHaveBeenCalledWith("/api/rebalance");
+  expect(readSavedRebalance("rebalance-user")?.result).toEqual(state);
+  fireEvent.change(screen.getByLabelText(text.cash), {target:{value:"5000"}});
+  first.unmount(); mock.request.mockClear(); render(signedPage());
+  expect((screen.getByLabelText(text.cash) as HTMLInputElement).value).toBe("5");
+  expect(mock.request).not.toHaveBeenCalled();
+});
+
+it("Refresh replaces the saved view and time with fresh holdings even when the account changed", async () => {
+  saveRebalance("rebalance-user", state);
+  const key = Object.keys(localStorage).find(key => key.endsWith(":rebalance-v1"))!;
+  const old = JSON.parse(localStorage.getItem(key)!); old.loadedAt="2026-11-23T08:35:00.000Z";
+  localStorage.setItem(key, JSON.stringify(old));
+  const next = {...state, account_hash:"new-hash", account:{...state.account,cash_ils:"5000"}};
+  mock.request.mockResolvedValue(next); render(signedPage());
+  expect(screen.getByText(/Press Refresh for the latest/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", {name:text.refreshView}));
+  await waitFor(() => expect((screen.getByLabelText(text.cash) as HTMLInputElement).value).toBe("5000"));
+  expect(mock.request.mock.calls).toEqual([["/api/rebalance/refresh", {portfolio_id:state.portfolio_id}]]);
+  expect(readSavedRebalance("rebalance-user")?.result).toEqual(next);
+  expect(readSavedRebalance("rebalance-user")?.loadedAt).not.toBe(old.loadedAt);
+});
+
+it("keeps the old view, saved result and load time when Refresh fails", async () => {
+  const loadedAt=saveRebalance("rebalance-user", state)!;
+  const before=JSON.stringify(readSavedRebalance("rebalance-user"));
+  mock.request.mockRejectedValue(new RebalanceError(500,"Price service unavailable")); render(signedPage());
+  fireEvent.click(screen.getByRole("button", {name:text.refreshView}));
+  expect(await screen.findByRole("alert")).toHaveProperty("textContent", text.refreshFailed.replace("{reason}","Price service unavailable"));
+  expect(screen.getByText(text.loaded.replace("{time}",loadedTodayTime(loadedAt)))).toBeTruthy();
+  expect(screen.getByLabelText(text.columns.Units+' '+item.id)).toBeTruthy();
+  expect(JSON.stringify(readSavedRebalance("rebalance-user"))).toBe(before);
+});
+
+it("still sends the saved account hash for editor validation and pauses on an outdated account", async () => {
+  saveRebalance("rebalance-user", state);
+  mock.request.mockRejectedValue(new RebalanceError(409,text.paused)); render(signedPage());
+  fireEvent.change(screen.getByLabelText(text.cash),{target:{value:"5000"}});
+  fireEvent.click(screen.getByRole("button",{name:text.save}));
+  await waitFor(()=>expect(screen.getAllByText(text.paused).length).toBeGreaterThan(0));
+  expect(mock.request.mock.calls[0][0]).toBe("/api/rebalance/editor");
+  expect(mock.request.mock.calls[0][1].account_hash).toBe(state.account_hash);
+  expect(mock.save).not.toHaveBeenCalled();
+  expect(readSavedRebalance("rebalance-user")).toBeNull();
+});
+
+it("discards the device snapshot before an uncertain save so it cannot reappear as confirmed holdings", async () => {
+  saveRebalance("rebalance-user", state);
+  mock.request.mockResolvedValue(preview); mock.save.mockResolvedValue({saved:null,uncertain:true}); render(signedPage());
+  fireEvent.click(screen.getByRole("button",{name:text.save}));
+  await screen.findByText(text.uncertain);
+  expect(readSavedRebalance("rebalance-user")).toBeNull();
+});
+
+it("always generates a new server plan from a restored view and blocks it on an account conflict", async () => {
+  saveRebalance("rebalance-user", state);
+  mock.request.mockRejectedValue(new RebalanceError(409,text.paused)); render(signedPage());
+  fireEvent.click(screen.getByRole("button",{name:text.steps.action}));
+  fireEvent.click(screen.getByRole("button",{name:text.generate}));
+  await waitFor(()=>expect(screen.getAllByText(text.paused).length).toBeGreaterThan(0));
+  expect(mock.request.mock.calls).toEqual([["/api/rebalance/plan",{portfolio_id:state.portfolio_id,account_hash:state.account_hash,new_money:"0"}]]);
+  expect(screen.queryByRole("button",{name:text.record})).toBeNull();
+});
+
+it("does not save an initial response that arrives after the private page unmounts", async () => {
+  let finish!:(value:typeof state)=>void;
+  mock.request.mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));
+  const page=render(signedPage());page.unmount();finish(state);
+  await waitFor(()=>expect(mock.request).toHaveBeenCalledTimes(1));
+  expect(readSavedRebalance("rebalance-user")).toBeNull();
+});
 
 it("offers unnumbered Holdings, Action and Performance sections and keeps the tracker in Performance", async () => {
   mock.request.mockResolvedValue(state); render(<Page />);
@@ -181,7 +272,7 @@ it('selects a companion generically, clears exclusion, and groups its comparison
   expect(screen.queryByRole('combobox',{name:holdings.companion+' '+item.id})).toBeNull();
 });
 
-afterEach(() => { cleanup(); mock.request.mockReset(); mock.save.mockReset(); mock.mode.mockReset(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); localStorage.clear(); mock.request.mockReset(); mock.save.mockReset(); mock.mode.mockReset(); vi.restoreAllMocks(); });
 it("filters by fields, preserves a hidden selection and performs no requests while browsing", async () => {
   await ready(); const local = {id:"TASE:1234567",identifier:"1234567",market:"TASE",currency:"USD",label:"Example local dollar fund"};
   const localIls = {...local,id:"TASE:7654321",identifier:"7654321",currency:"ILS",label:"Example shekel fund"};
