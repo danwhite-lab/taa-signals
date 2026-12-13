@@ -38,6 +38,7 @@ class Editor(Request):
     cash: str
     manual_fx: str = ""
     manual_fx_date: str | None = None
+    external_flow_ils: str | None = None
 
 
 class Recording(Request):
@@ -443,6 +444,11 @@ def editor(body: Editor, session=Depends(private.authenticated)):
             candidate = account
         else:
             candidate.update(revision=account["revision"]+1, updated_at=market.utc_now(), last_operation_id=str(uuid4()))
+            from .holdings_performance import account_change
+            if body.external_flow_ils is not None:
+                from haa.holdings_performance import amount
+                amount(body.external_flow_ils)
+            account_change(account, candidate, external=body.external_flow_ils)
         for p in preview:
             for field in ("Current value (₪ / $)", "Units to save"):
                 p[field] = f"{p[field]:,.2f}" if p[field] is not None else "—"
@@ -491,6 +497,10 @@ def record(body: Recording, session=Depends(private.authenticated)):
         for row in body.confirmations:
             require_fund(row.get("id"))
         candidate = apply_purchases(account, body.plan, body.confirmations, state["context"])
+        from .holdings_performance import account_change
+        rates = {"USD": state['fx'].get('price'), **{currency: quote.get('price') for currency, quote in state.get('other_fx', {}).items()}}
+        account_change(account, candidate, external=body.plan['new_money'],
+                       fund_flows={row['id']: row['paid_ils'] for row in body.confirmations}, quotes=state['quotes'], rates=rates)
         candidate["updated_at"] = market.utc_now()
         return {"account": candidate}
     return safe(prepare)

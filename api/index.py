@@ -31,6 +31,7 @@ from server.fund_scope import account_scope, require_fund, require_holdings_fund
 from server import fund_registry
 from server import test_login  # noqa: E402
 from server import strategy_health
+from server import holdings_performance
 
 
 app = FastAPI(
@@ -49,7 +50,7 @@ async def private_headers(request: Request, call_next):
     response = await call_next(request)
     if request.url.path.startswith("/api/test-login") and response.status_code >= 400:
         response = JSONResponse({"detail": test_login.WORDS["failure"]}, status_code=response.status_code)
-    if request.url.path.startswith(("/api/me", "/api/workspace", "/api/portfolios", "/api/cron", "/api/signals", "/api/backtest", "/api/rebalance", "/api/today", "/api/research", "/api/compare", "/api/test-login", "/api/usd-equivalents", "/api/my-funds", "/api/strategy-health")):
+    if request.url.path.startswith(("/api/me", "/api/workspace", "/api/portfolios", "/api/cron", "/api/signals", "/api/backtest", "/api/rebalance", "/api/today", "/api/research", "/api/compare", "/api/test-login", "/api/usd-equivalents", "/api/my-funds", "/api/strategy-health", "/api/holdings-performance")):
         response.headers["Cache-Control"] = "no-store, private"
     if request.url.path.startswith("/api/test-login"):
         response.headers["Pragma"] = "no-cache"
@@ -180,6 +181,7 @@ def _engine_code_version():
 app.include_router(private_api.router)
 app.include_router(cron.router)
 app.include_router(rebalance.router)
+app.include_router(holdings_performance.router)
 app.include_router(fund_registry.router)
 
 
