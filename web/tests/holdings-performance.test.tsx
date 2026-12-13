@@ -26,6 +26,26 @@ it('shows saved overall and last-trade values on Today without loading prices or
   expect(mock.response.mock.calls).toEqual([['/api/holdings-performance',{}]]);
 });
 
+it('uses identical figures, valuation date and since-tracking label on Today and Holdings',async()=>{
+  mock.response.mockImplementation(async()=>reply(result));
+  render(signed(<><HoldingsPerformance compact/><HoldingsPerformance/></>));
+  await waitFor(()=>expect(screen.getAllByText('Last valuation: 1 Mar 2026')).toHaveLength(2));
+  expect(words.overall).toBe('Since tracking began');
+  const sections=screen.getAllByRole('region',{name:words.title});
+  expect(sections).toHaveLength(2);
+  for(const section of sections){
+    const view=within(section);
+    expect(view.getByText('₪1,600.00')).toBeTruthy();
+    const overallCard=within(view.getByRole('heading',{name:'Since tracking began'}).closest('article')!);
+    const lastCard=within(view.getByRole('heading',{name:words.lastTrade}).closest('article')!);
+    expect(overallCard.getByText('₪100.00 · 10.00%')).toBeTruthy();
+    expect(lastCard.getByText('₪20.00 · 2.00%')).toBeTruthy();
+    expect(view.getByText('Last valuation: 1 Mar 2026')).toBeTruthy();
+    expect(view.queryByText(/annual growth/i)).toBeNull();
+  }
+  expect(mock.response.mock.calls).toEqual([['/api/holdings-performance',{}],['/api/holdings-performance',{}]]);
+});
+
 it('starts only on explicit click and uses the current account hash',async()=>{
   mock.response.mockImplementation(async(_path:string,init:RequestInit)=>reply(init.method ? result : {...result,performance:{started:false}}));
   render(signed(<HoldingsPerformance/>));

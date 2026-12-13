@@ -29,7 +29,7 @@
   "prices": "Uses the latest available dated prices, which may be older than the valuation date. Check each holding's price date. This is not a broker statement.",
   "trades": "Saving changed units records a buy/sell checkpoint. Update unallocated cash too after a sale or manual purchase. Confirmed purchases use the actual amount paid; manual holdings edits use available prices as an estimate.",
   "flowTitle": "Money added or withdrawn",
-  "flowHelp": "Use this only for money entering or leaving the account, not buys or sells within it. Recording this movement also updates saved unallocated cash.",
+  "flowHelp": "Use this only for money entering or leaving the account, not buys or sells within it. Recording this movement also updates saved unallocated cash. After recording a deposit here, leave New money at 0 when generating the buy list so the deposit is not counted twice.",
   "deposit": "Money added",
   "withdrawal": "Money withdrawn",
   "amount": "Amount (₪)",
