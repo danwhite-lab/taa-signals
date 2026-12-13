@@ -1,6 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { SignedInUserContext } from "../../components/AuthGate";
+import { activePortfolio, scopeEvent } from "../../lib/device-results";
+import { readSavedRebalance, saveRebalance, clearSavedRebalance } from "../../lib/rebalance-local-result";
+import { loadedTodayTime, loadedBeforeToday } from "../../lib/today-local-result";
 import text from "../../content/rebalance.json";
 import holdings from "../../content/holdings.json";
 import performanceWords from "../../content/performance.json";
@@ -141,6 +145,22 @@ function CurrentAllocation({ state }: { state: State }) {
 }
 
 export default function RebalanceHoldings() {
+  const userId = useContext(SignedInUserContext);
+  const [scope, setScope] = useState(() => userId ? activePortfolio(userId) : null);
+  useEffect(() => {
+    const update = () => setScope(userId ? activePortfolio(userId) : null);
+    update();
+    window.addEventListener(scopeEvent, update);
+    window.addEventListener("storage", update);
+    return () => { window.removeEventListener(scopeEvent, update); window.removeEventListener("storage", update); };
+  }, [userId]);
+  return <RebalanceView key={JSON.stringify([userId, scope])} userId={userId} portfolioScope={scope}/>;
+}
+
+function RebalanceView({userId, portfolioScope}:{userId:string|null;portfolioScope:string|null}) {
+  const [saved] = useState(() => readSavedRebalance<State>(userId));
+  const [loadedAt, setLoadedAt] = useState(saved?.loadedAt ?? null);
+  const alive = useRef(true);
   const [planPickerOpen, setPlanPickerOpen] = useState(false);
   const planPickerButton = useRef<HTMLButtonElement>(null);
   const [step, setStep] = useState<"holdings" | "action" | "performance">("holdings");
@@ -156,12 +176,12 @@ export default function RebalanceHoldings() {
   const actionTabs = ["balance", "sell", "buy", "details"] as const;
   function openBuy() { setStep("action"); setActionTab("buy"); }
   const [planId, setPlanId] = useState("");
-  const [state, setState] = useState<State | null>(null);
-  const [rows, setRows] = useState<Row[]>([]);
+  const [state, setState] = useState<State | null>(saved?.result ?? null);
+  const [rows, setRows] = useState<Row[]>(saved?.result.rows ?? []);
   const [roles,setRoles] = useState<Record<string,string>>({});
-  const [cash, setCash] = useState(""); const [fx, setFx] = useState(""); const [fxDate, setFxDate] = useState("");
+  const [cash, setCash] = useState(saved?.result.account.cash_ils ?? ""); const [fx, setFx] = useState(saved?.result.account.manual_fx ?? ""); const [fxDate, setFxDate] = useState(saved?.result.account.manual_fx_date ?? "");
   const [externalFlow,setExternalFlow]=useState("");
-  const [money, setMoney] = useState("0"); const [portfolio, setPortfolio] = useState<string | null>(null);
+  const [money, setMoney] = useState("0"); const [portfolio, setPortfolio] = useState<string | null>(saved?.result.portfolio_id ?? null);
   const [dirty, setDirty] = useState(false); const [paused, setPaused] = useState(false); const [busy, setBusy] = useState(false);
   const [error, setError] = useState(""); const [message, setMessage] = useState(""); const [changed, setChanged] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null); const [plan, setPlan] = useState<Plan | null>(null);
@@ -198,11 +218,25 @@ export default function RebalanceHoldings() {
     if (inFlight.current) return;
     inFlight.current = true; setBusy(true); setError("");
     try { await operation(); }
-    catch (failure) { setError(failure instanceof Error ? failure.message : text.error); if (failure instanceof RebalanceError && failure.status === 409) setPaused(true); }
+    catch (failure) {
+      setError(failure instanceof Error ? failure.message : text.error);
+      if (failure instanceof RebalanceError && failure.status === 409) {setPaused(true);clearSavedRebalance(userId);}
+    }
     finally { inFlight.current = false; setBusy(false); }
   }
   async function load() {
-    const value = await request<State>("/api/rebalance"); seed(value); setPaused(false); setError(""); setMessage("");
+    const value = await request<State>("/api/rebalance");
+    if (!alive.current) return;
+    seed(value); remember(value); setPaused(false); setError(""); setMessage("");
+  }
+  function remember(value: State) {
+    if (!alive.current) return;
+    setLoadedAt(saveRebalance(userId, value, portfolioScope));
+  }
+  async function refreshView() {
+    const value = await request<State>("/api/rebalance/refresh", {portfolio_id:portfolio});
+    if (!alive.current) return;
+    seed(value); remember(value); setPaused(false); setMessage("");
   }
   async function loadCatalogue() {
     if (catalogue) return;
@@ -210,7 +244,11 @@ export default function RebalanceHoldings() {
     try { setCatalogue((await request<{instruments:Record<string,Instrument>}>("/api/rebalance/instruments")).instruments); }
     catch (failure) { setCatalogueError(failure instanceof Error ? failure.message : text.error); }
   }
-  useEffect(() => { void action(load); }, []);
+  useEffect(() => {
+    alive.current = true;
+    if (!saved) void action(load);
+    return () => { alive.current = false; };
+  }, []);
   function edit(key: string, field: string, value: string | boolean) {
     if (field === 'Role') setRoles(previous=>({...previous,[key]:String(value)}));
     if (field === "Remove" && value === true) holdingsHeading.current?.focus({ preventScroll: true });
@@ -234,6 +272,7 @@ export default function RebalanceHoldings() {
   }
   async function persist(account: Account, recorded: boolean) {
     if (!state || paused) return;
+    clearSavedRebalance(userId);
     const result = await saveHoldings(state.workspace_revision, account);
     if (result.uncertain) { setPaused(true); setError(text.uncertain); }
     if (!result.saved) return;
@@ -243,7 +282,7 @@ export default function RebalanceHoldings() {
     if (recorded) setMoney("0");
     if (!result.uncertain) {
       // Save is already confirmed. A failed display reload must not retry it.
-      try { seed(await request<State>(`/api/rebalance${portfolio ? `?portfolio_id=${encodeURIComponent(portfolio)}` : ""}`)); }
+      try { const value = await request<State>(`/api/rebalance${portfolio ? `?portfolio_id=${encodeURIComponent(portfolio)}` : ""}`); if (alive.current) {seed(value);remember(value);} }
       catch { setPaused(true); setError(text.uncertain); }
     }
   }
@@ -263,6 +302,7 @@ export default function RebalanceHoldings() {
       await request<State>(`/api/rebalance${nextPortfolio ? `?portfolio_id=${encodeURIComponent(nextPortfolio)}` : ""}`);
     if (state && value.account_hash !== state.account_hash) throw new RebalanceError(409, text.paused);
     setState(value); setPortfolio(value.portfolio_id);
+    remember(value);
     if (!dirty) {setRows(value.rows);setRoles({});}
     else setRows(previous => [...previous, ...value.rows.filter(row => !previous.some(old => old.Security === row.Security))]);
   }
@@ -270,6 +310,7 @@ export default function RebalanceHoldings() {
     if (!state || mode === state.allocation_mode) return;
     invalidate();
     void action(async () => {
+      clearSavedRebalance(userId);
       const saved = await saveAllocationMode(state.workspace_revision, mode);
       setState(previous => previous && ({ ...previous, workspace_revision: saved.revision, allocation_mode: mode }));
       await refresh(portfolio, false);
@@ -297,6 +338,12 @@ export default function RebalanceHoldings() {
   const isStale = (id: string) => staleFunds.includes(id);
   const staleDate = (id: string) => String(state?.quotes[id]?.as_of ?? "—");
   return <main className="rebalance-page"><h1>{text.title}</h1>
+    {loadedAt && <p>{text.loaded.replace("{time}", loadedTodayTime(loadedAt))}{loadedBeforeToday(loadedAt) && <> {text.savedPreviousDay}</>}</p>}
+    {state && <button className="btn btn-secondary" disabled={busy} onClick={() => {
+      if (!dirty || window.confirm(text.reloadConfirm)) void action(async () => {
+        try { await refreshView(); } catch (failure) { throw new Error(text.refreshFailed.replace("{reason}", failure instanceof Error ? failure.message : text.error)); }
+      });
+    }}>{text.refreshView}</button>}
     {busy && <p role="status">{state ? text.working : text.loading}</p>}
     {!state && <>{message && <p role="status">{message}</p>}{error && <p role="alert">{error}</p>}</>}
     {paused && <p role="alert">{text.paused}</p>}
@@ -483,7 +530,7 @@ export default function RebalanceHoldings() {
         <button className="btn btn-secondary" disabled={busy || paused} onClick={() => void action(() => refresh())}>{text.refresh}</button>
       </details>
       </div>
-      {step === "performance" && <HoldingsPerformance accountHash={state.account_hash} disabled={busy||paused||dirty} onBusyChange={setBusy} onUpdated={load}/>}
+      {step === "performance" && <HoldingsPerformance accountHash={state.account_hash} disabled={busy||paused||dirty} onBusyChange={value => {setBusy(value);if(value)clearSavedRebalance(userId);}} onUpdated={load}/>}
       </div></div>
     </>}
     <footer>{text.neverOrders}</footer>

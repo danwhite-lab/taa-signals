@@ -1,5 +1,9 @@
 {
   "title": "Rebalance Holdings",
+  "loaded": "Loaded {time}",
+  "savedPreviousDay": "Press Refresh for the latest.",
+  "refreshView": "Refresh",
+  "refreshFailed": "Refresh failed: {reason}",
   "advanced": "Advanced",
   "controls": "Holdings controls",
   "newMoney": "New money (₪)",
