@@ -123,12 +123,13 @@
   "signalCaption": "Signal dates identify actionable decisions supplying targets; provisional previews are never targets. These dates do not schedule broker orders.",
   "neverOrders": "This page never places orders. Display and record-keeping only; you trade manually at your broker.",
   "steps": {
-    "holdings": "1 Holdings",
-    "action": "2 Action",
-    "sell": "2 Sell",
-    "buy": "3 Buy"
+    "holdings": "Holdings",
+    "action": "Action",
+    "performance": "Performance",
+    "sell": "Sell",
+    "buy": "Buy"
   },
-  "stepNavigation": "Rebalance steps",
+  "stepNavigation": "Rebalance sections",
   "sellTitle": "Sell",
   "sellCaption": "Full exits only. CSPX stays Keep. Trade manually at your broker, then update holdings and cash before generating buys.",
   "sellUnavailable": "Save your holdings and resolve target errors before reviewing sells.",
