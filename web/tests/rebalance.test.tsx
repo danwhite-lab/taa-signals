@@ -72,6 +72,34 @@ it("Refresh replaces the saved view and time with fresh holdings even when the a
   expect(readSavedRebalance("rebalance-user")?.loadedAt).not.toBe(old.loadedAt);
 });
 
+it("one main Refresh updates Holdings and checkpoints Performance even on the Holdings step", async () => {
+  saveRebalance("rebalance-user", state);
+  const priced = {...state, account_hash:"latest", account:{...state.account, performance:{paused:null}}, stale:[item.id]};
+  const updated = {...priced, account_hash:"checkpointed", workspace_revision:2};
+  mock.request.mockResolvedValueOnce(priced).mockResolvedValueOnce({account_hash:"checkpointed"}).mockResolvedValueOnce(updated);
+  render(signedPage());
+  expect(screen.getByRole("heading",{level:1,name:"Holdings"})).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:text.refreshView}));
+  await waitFor(() => expect(readSavedRebalance("rebalance-user")?.result).toEqual(updated));
+  expect(mock.request.mock.calls).toEqual([
+    ["/api/rebalance/refresh",{portfolio_id:state.portfolio_id}],
+    ["/api/holdings-performance",{action:"refresh",account_hash:"latest"}],
+    ["/api/rebalance?portfolio_id=fake-portfolio"],
+  ]);
+  expect(screen.getByText("Using older prices for 1 fund")).toBeTruthy();
+});
+
+it("keeps refreshed prices and reports a failed checkpoint without retrying the write", async () => {
+  const tracked = {...state, account:{...state.account, performance:{paused:null}, cash_ils:"300"}};
+  saveRebalance("rebalance-user", state);
+  mock.request.mockResolvedValueOnce(tracked).mockRejectedValueOnce(new RebalanceError(400,"Missing price"));
+  render(signedPage());
+  fireEvent.click(screen.getByRole("button",{name:text.refreshView}));
+  expect(await screen.findByText(performance.refreshFailed)).toBeTruthy();
+  expect(screen.getByLabelText(text.cash)).toHaveProperty("value","300");
+  expect(mock.request).toHaveBeenCalledTimes(2);
+});
+
 it("keeps the old view, saved result and load time when Refresh fails", async () => {
   const loadedAt=saveRebalance("rebalance-user", state)!;
   const before=JSON.stringify(readSavedRebalance("rebalance-user"));

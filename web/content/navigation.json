@@ -7,7 +7,7 @@
     { "label": "Today", "href": "/today/" },
     { "label": "Signals", "href": "/signals/" },
     { "label": "Portfolio", "href": "/portfolio/" },
-    { "label": "Rebalance Holdings", "href": "/rebalance-holdings/" },
+    { "label": "Holdings", "href": "/rebalance-holdings/" },
     { "label": "Backtest", "href": "/backtest/" },
     { "label": "Research", "href": "/research/" },
     { "label": "Compare", "href": "/compare/" },

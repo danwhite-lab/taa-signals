@@ -13,7 +13,7 @@ const result={performance:{started:true,as_of:'2026-03-01',value_ils:1600,overal
   holdings:[{id:'TASE:1234567',label:'Example fund',value_ils:1000,price_date:'2026-02-27',overall:period,last_trade:period}]},account_hash:'current',workspace_revision:1};
 const reply=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status});
 const signed=(element:React.ReactNode)=><SignedInUserContext.Provider value='a'>{element}</SignedInUserContext.Provider>;
-const overall=()=>within(screen.getByRole('heading',{name:words.overall}).closest('article')!);
+const summaryGain=()=>screen.getByText('Gain/loss since 1 Jan 2026').parentElement;
 afterEach(()=>{cleanup();mock.response.mockReset();vi.restoreAllMocks();});
 
 it('shows saved overall and last-trade values on Today without loading prices or writing',async()=>{
@@ -26,24 +26,35 @@ it('shows saved overall and last-trade values on Today without loading prices or
   expect(mock.response.mock.calls).toEqual([['/api/holdings-performance',{}]]);
 });
 
-it('uses identical figures, valuation date and since-tracking label on Today and Holdings',async()=>{
+it('shows just the three summary metrics before the table and collapses the explanations',async()=>{
   mock.response.mockImplementation(async()=>reply(result));
-  render(signed(<><HoldingsPerformance compact/><HoldingsPerformance/></>));
-  await waitFor(()=>expect(screen.getAllByText('Last valuation: 1 Mar 2026')).toHaveLength(2));
-  expect(words.overall).toBe('Since tracking began');
-  const sections=screen.getAllByRole('region',{name:words.title});
-  expect(sections).toHaveLength(2);
-  for(const section of sections){
-    const view=within(section);
-    expect(view.getByText('₪1,600.00')).toBeTruthy();
-    const overallCard=within(view.getByRole('heading',{name:'Since tracking began'}).closest('article')!);
-    const lastCard=within(view.getByRole('heading',{name:words.lastTrade}).closest('article')!);
-    expect(overallCard.getByText('₪100.00 · 10.00%')).toBeTruthy();
-    expect(lastCard.getByText('₪20.00 · 2.00%')).toBeTruthy();
-    expect(view.getByText('Last valuation: 1 Mar 2026')).toBeTruthy();
-    expect(view.queryByText(/annual growth/i)).toBeNull();
-  }
-  expect(mock.response.mock.calls).toEqual([['/api/holdings-performance',{}],['/api/holdings-performance',{}]]);
+  render(signed(<HoldingsPerformance/>));
+  const table=await screen.findByRole('table',{name:words.table});
+  const summary=summaryGain()?.closest('dl')!;
+  expect([...summary.querySelectorAll('dt')].map(label=>label.textContent)).toEqual([
+    'Account value','Gain/loss since 1 Jan 2026','Last updated',
+  ]);
+  expect(summary.textContent).toContain('₪1,600.00');
+  expect(summary.textContent).toContain('₪100.00 · 10.00%');
+  expect(summary.textContent).toContain('1 Mar 2026');
+  expect(summary.nextElementSibling?.contains(table)).toBe(true);
+  const details=screen.getByText('How it works').closest('details')!;
+  expect(details.open).toBe(false);
+  expect(details.textContent).toContain(words.method);
+  expect(details.textContent).not.toContain(words.annualised);
+  expect(details.textContent).toContain('₪20.00 · 2.00%');
+  expect(mock.response.mock.calls).toEqual([['/api/holdings-performance',{}]]);
+});
+
+it('omits unpopulated trade and annual-return metrics but keeps zero gains',async()=>{
+  const zero={...period,gain_ils:0,return:0};
+  mock.response.mockImplementation(async()=>reply({...result,performance:{...result.performance,
+    overall:zero,last_trade:null,holdings:[{...result.performance.holdings[0],last_trade:null}]}}));
+  render(signed(<HoldingsPerformance/>));
+  await screen.findByRole('table',{name:words.table});
+  expect(summaryGain()?.textContent).toContain('₪0.00 · 0.00%');
+  expect(screen.queryByText(words.lastTrade)).toBeNull();
+  expect(screen.queryByText(words.annualised)).toBeNull();
 });
 
 it('starts only on explicit click and uses the current account hash',async()=>{
@@ -53,8 +64,8 @@ it('starts only on explicit click and uses the current account hash',async()=>{
   await waitFor(()=>expect(start).toHaveProperty('disabled',false));
   expect(mock.response).toHaveBeenCalledTimes(1);
   fireEvent.click(start);
-  await screen.findByRole('heading',{name:words.overall});
-  expect(overall().getByText('₪100.00 · 10.00%')).toBeTruthy();
+  await screen.findByText('Gain/loss since 1 Jan 2026');
+  expect(summaryGain()?.textContent).toContain('₪100.00 · 10.00%');
   expect(JSON.parse(mock.response.mock.calls[1][1].body)).toMatchObject({account_hash:'current',action:'start'});
   expect(screen.getByRole('table',{name:words.table}).textContent).toContain('Example fund');
   expect(screen.getByText('27 Feb 2026')).toBeTruthy();
@@ -82,23 +93,24 @@ it('handles main Refresh arriving before its saved summary finishes loading',asy
 
 it('keeps the saved values on a conflicting update and never retries the write',async()=>{
   mock.response.mockImplementation(async(_path:string,init:RequestInit)=>reply(init.method ? {} : result,init.method ? 409 : 200));
-  render(signed(<HoldingsPerformance/>));
+  const view=render(signed(<HoldingsPerformance compact refreshVersion={0}/>));
   await screen.findByRole('heading',{name:words.overall});
-  fireEvent.click(screen.getByRole('button',{name:words.refresh}));
+  view.rerender(signed(<HoldingsPerformance compact refreshVersion={1}/>));
   await screen.findByText(words.conflict);
-  expect(overall().getByText('₪100.00 · 10.00%')).toBeTruthy();
+  expect(screen.getByText('₪100.00 · 10.00%')).toBeTruthy();
   expect(mock.response).toHaveBeenCalledTimes(2);
 });
 
 it('records a signed withdrawal once and blocks invalid amounts',async()=>{
   mock.response.mockImplementation(async()=>reply(result));
   render(signed(<HoldingsPerformance/>));
-  await screen.findByRole('heading',{name:words.overall});
+  await screen.findByText('Gain/loss since 1 Jan 2026');
+  fireEvent.click(screen.getByText(words.flowTitle,{selector:'summary'}));
   fireEvent.click(screen.getByRole('button',{name:words.recordFlow}));
   await screen.findByText(words.flowInvalid);
   expect(mock.response).toHaveBeenCalledTimes(1);
-  fireEvent.change(screen.getByRole('combobox'),{target:{value:'withdrawal'}});
-  fireEvent.change(screen.getByRole('textbox',{name:words.amount}),{target:{value:'100'}});
+  fireEvent.change(screen.getByLabelText(words.flowTitle,{selector:'select'}),{target:{value:'withdrawal'}});
+  fireEvent.change(screen.getByLabelText(words.amount),{target:{value:'100'}});
   fireEvent.click(screen.getByRole('button',{name:words.recordFlow}));
   await waitFor(()=>expect(mock.response).toHaveBeenCalledTimes(2));
   expect(JSON.parse(mock.response.mock.calls[1][1].body)).toMatchObject({action:'flow',amount_ils:'-100'});
@@ -108,7 +120,7 @@ it('requires confirmation before replacing an existing baseline',async()=>{
   mock.response.mockImplementation(async()=>reply(result));
   const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
   render(signed(<HoldingsPerformance/>));
-  await screen.findByRole('heading',{name:words.overall});
+  await screen.findByText('Gain/loss since 1 Jan 2026');
   fireEvent.click(screen.getByRole('button',{name:words.restart}));
   expect(mock.response).toHaveBeenCalledTimes(1);
   expect(confirm).toHaveBeenCalledWith(words.restartConfirm);

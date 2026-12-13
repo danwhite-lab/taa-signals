@@ -21,7 +21,7 @@ it('uses the catalogue nav link and plain Signalboard title while keeping TEST L
   const nav=screen.getByRole('navigation',{name:'Primary navigation'});
   const links=within(nav).getAllByRole('link');
   expect(links.map(link=>link.textContent)).toEqual([
-    'Today','Signals','Portfolio','Rebalance Holdings','Backtest','Research','Compare','Strategy Catalogue'
+    'Today','Signals','Portfolio','Holdings','Backtest','Research','Compare','Strategy Catalogue'
   ]);
   expect(links.map(link=>link.getAttribute('href'))).toEqual([
     '/today','/signals','/portfolio','/rebalance-holdings','/backtest','/research','/compare','/strategy-catalogue'
