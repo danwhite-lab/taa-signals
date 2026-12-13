@@ -100,12 +100,11 @@ export default function StrategyCataloguePage() {
   return (
     <main className="rules-page" id="main-content">
       <div className="rules-heading">
-        <p className="eyebrow">Strategy Catalogue</p>
-        <h1>Strategy Catalogue</h1>
+        <h1>Strategies</h1>
         <p className="lede">Browse strategy rules and implementation details.</p>
       </div>
       {error && <section role="alert" className="rules-error">
-        <h2>Strategy Catalogue could not be loaded</h2>
+        <h2>Could not load strategies</h2>
         <pre>{error}</pre>
         <button className="btn btn-secondary" onClick={() => setAttempt((value) => value + 1)}>Try again</button>
       </section>}

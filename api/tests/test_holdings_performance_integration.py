@@ -42,7 +42,8 @@ def test_confirmed_purchases_and_manual_sales_stage_idempotent_trade_checkpoints
 
 
 @pytest.mark.parametrize('existing_gain',[0,100])
-def test_5000_deposit_then_fee_free_purchase_is_not_profit_and_preserves_overall_baseline(book,monkeypatch,existing_gain):
+@pytest.mark.parametrize('via_holdings',[True,False])
+def test_5000_deposit_then_fee_free_purchase_is_not_profit_and_preserves_overall_baseline(book,monkeypatch,existing_gain,via_holdings):
     remote,_,targets,quotes,fx=book
     first,second=list(targets)
     account=remote['payload']['holdings_account']
@@ -62,11 +63,20 @@ def test_5000_deposit_then_fee_free_purchase_is_not_profit_and_preserves_overall
     monkeypatch.setattr(private_api.sync,'save_holdings_workspace',save)
     monkeypatch.setattr(market,'utc_now',lambda:'2026-10-19T00:00:00+00:00')
     for quote in quotes.values():quote['as_of']='2026-10-19'
-    deposit=client.post('/api/holdings-performance',headers=HEADERS,json={
-        'account_hash':fingerprint(account),'action':'flow','amount_ils':'5000'})
-    assert deposit.status_code==200,deposit.text
-    assert deposit.json()['performance']['overall']['gain_ils']==existing_gain
-    assert deposit.json()['performance']['value_ils']==6000+existing_gain
+    if via_holdings:
+        state=client.get('/api/rebalance',headers=HEADERS).json()
+        edited=post('editor',request(remote,rows=state['rows'],cash='5000',manual_fx='',manual_fx_date=None))
+        assert edited.status_code==200,edited.text
+        saved=client.put('/api/workspace',headers=HEADERS,json={
+            'revision':remote['revision'],'payload':{'holdings_account':edited.json()['account']}})
+        assert saved.status_code==200,saved.text
+    else:
+        deposit=client.post('/api/holdings-performance',headers=HEADERS,json={
+            'account_hash':fingerprint(account),'action':'flow','amount_ils':'5000'})
+        assert deposit.status_code==200,deposit.text
+    deposited=client.get('/api/holdings-performance',headers=HEADERS).json()['performance']
+    assert deposited['overall']['gain_ils']==existing_gain
+    assert deposited['value_ils']==6000+existing_gain
 
     # The deposit is already saved as cash. The buy list adds NO new money.
     targets.clear();targets[second]=1.

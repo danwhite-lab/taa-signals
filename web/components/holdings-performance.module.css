@@ -7,7 +7,6 @@
 .cards dl { display: grid; grid-template-columns: 1fr auto; gap: .5rem; font-size: .9rem; }
 .cards dd { margin: 0; }
 .controls { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; margin-block: .75rem; }
-.controls label { display: grid; gap: .3rem; }
 .tableScroll { max-width: 100%; overflow-x: auto; margin-block: 1rem; }
 .panel .table { min-width: 720px; table-layout: auto; }
 .table th, .table td { overflow-wrap: normal; word-break: normal; }
@@ -17,6 +16,7 @@
 .compact .cards article { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: .75rem; padding: .25rem 0; background: none; }
 .compact .cards h3 { margin: 0; font-size: .9rem; }
 .compact .cards p { grid-column: 1 / -1; margin: .2rem 0; font-size: .8rem; }
-.summary { display: grid; gap: .35rem; margin-block: .75rem; }
-.summary > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .15rem .75rem; }
-.summary dd { margin: 0; font-weight: 600; }
+.summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .35rem .75rem; margin-block: .75rem; }
+.summary > div { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; }
+.summary dd { margin: 0; font-weight: 600; text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.summaryPercent { display: block; color: var(--muted, #586579); font-size: .9em; }

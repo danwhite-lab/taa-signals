@@ -21,12 +21,12 @@ it('uses the catalogue nav link and plain Signalboard title while keeping TEST L
   const nav=screen.getByRole('navigation',{name:'Primary navigation'});
   const links=within(nav).getAllByRole('link');
   expect(links.map(link=>link.textContent)).toEqual([
-    'Today','Signals','Portfolio','Holdings','Backtest','Research','Compare','Strategy Catalogue'
+    'Today','Signals','Portfolio','Holdings','Backtest','Research','Compare','Strategies'
   ]);
   expect(links.map(link=>link.getAttribute('href'))).toEqual([
     '/today','/signals','/portfolio','/rebalance-holdings','/backtest','/research','/compare','/strategy-catalogue'
   ]);
-  const link=screen.getByRole('link',{name:'Strategy Catalogue'});
+  const link=screen.getByRole('link',{name:'Strategies'});
   expect(link.getAttribute('href')?.replace(/\/$/,'')).toBe('/strategy-catalogue');
   expect(link.getAttribute('aria-current')).toBe('page');
   expect(screen.queryByText('Preview')).toBeNull();
@@ -77,7 +77,7 @@ it('closes the mobile drawer after a route change and updates the active link',a
   view.rerender(<Navigation/>);
   await waitFor(()=>expect(menu.getAttribute('aria-expanded')).toBe('false'));
   expect(screen.getByRole('link',{name:'Today'}).getAttribute('aria-current')).toBe('page');
-  expect(screen.getByRole('link',{name:'Strategy Catalogue'}).getAttribute('aria-current')).toBeNull();
+  expect(screen.getByRole('link',{name:'Strategies'}).getAttribute('aria-current')).toBeNull();
 });
 
 it('redirects home to Today and the old Rules route to the catalogue',()=>{
@@ -89,7 +89,7 @@ it('redirects home to Today and the old Rules route to the catalogue',()=>{
 });
 
 it('uses the new document titles and leaves the API rewrite configuration alone',()=>{
-  expect(catalogueMetadata.title).toBe('Strategy Catalogue');
+  expect(catalogueMetadata.title).toBe('Strategies');
   const layout=readFileSync('./app/layout.tsx','utf8');
   expect(layout).toContain('title: "Signalboard"');
   expect(layout).not.toContain('migration preview');
@@ -111,8 +111,7 @@ it('sorts generic models alphabetically, selects the first and shows currency an
   expect(buttons[0].classList.contains('is-selected')).toBe(true);
   expect(buttons[0].classList.contains('list-row')).toBe(true);
   expect(screen.queryByRole('combobox')).toBeNull();
-  expect(screen.getByRole('heading',{level:1}).textContent).toBe('Strategy Catalogue');
-  expect(screen.getByText('Strategy Catalogue',{selector:'.eyebrow'})).toBeTruthy();
+  expect(screen.getByRole('heading',{level:1}).textContent).toBe('Strategies');
   expect(screen.getByRole('heading',{name:'alpha rules'})).toBeTruthy();
   fireEvent.click(buttons[2]);
   expect(buttons[2].classList.contains('is-selected')).toBe(true);

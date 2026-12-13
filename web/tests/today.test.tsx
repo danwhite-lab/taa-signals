@@ -326,7 +326,7 @@ it("uses content-file words with no financial math or server data writes", () =>
     { label: "Backtest", href: "/backtest/" },
     { label: "Research", href: "/research/" },
     { label: "Compare", href: "/compare/" },
-    { label: "Strategy Catalogue", href: "/strategy-catalogue/" },
+    { label: "Strategies", href: "/strategy-catalogue/" },
   ]);
 });
 

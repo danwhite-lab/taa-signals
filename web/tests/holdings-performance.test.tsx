@@ -35,7 +35,7 @@ it('shows just the three summary metrics before the table and collapses the expl
     'Account value','Gain/loss since 1 Jan 2026','Last updated',
   ]);
   expect(summary.textContent).toContain('₪1,600.00');
-  expect(summary.textContent).toContain('₪100.00 · 10.00%');
+  expect([...summaryGain()!.querySelectorAll('dd span')].map(value=>value.textContent)).toEqual(['₪100.00','10.00%']);
   expect(summary.textContent).toContain('1 Mar 2026');
   expect(summary.nextElementSibling?.contains(table)).toBe(true);
   const details=screen.getByText('How it works').closest('details')!;
@@ -52,7 +52,7 @@ it('omits unpopulated trade and annual-return metrics but keeps zero gains',asyn
     overall:zero,last_trade:null,holdings:[{...result.performance.holdings[0],last_trade:null}]}}));
   render(signed(<HoldingsPerformance/>));
   await screen.findByRole('table',{name:words.table});
-  expect(summaryGain()?.textContent).toContain('₪0.00 · 0.00%');
+  expect([...summaryGain()!.querySelectorAll('dd span')].map(value=>value.textContent)).toEqual(['₪0.00','0.00%']);
   expect(screen.queryByText(words.lastTrade)).toBeNull();
   expect(screen.queryByText(words.annualised)).toBeNull();
 });
@@ -65,7 +65,7 @@ it('starts only on explicit click and uses the current account hash',async()=>{
   expect(mock.response).toHaveBeenCalledTimes(1);
   fireEvent.click(start);
   await screen.findByText('Gain/loss since 1 Jan 2026');
-  expect(summaryGain()?.textContent).toContain('₪100.00 · 10.00%');
+  expect([...summaryGain()!.querySelectorAll('dd span')].map(value=>value.textContent)).toEqual(['₪100.00','10.00%']);
   expect(JSON.parse(mock.response.mock.calls[1][1].body)).toMatchObject({account_hash:'current',action:'start'});
   expect(screen.getByRole('table',{name:words.table}).textContent).toContain('Example fund');
   expect(screen.getByText('27 Feb 2026')).toBeTruthy();
@@ -101,19 +101,14 @@ it('keeps the saved values on a conflicting update and never retries the write',
   expect(mock.response).toHaveBeenCalledTimes(2);
 });
 
-it('records a signed withdrawal once and blocks invalid amounts',async()=>{
+it('directs cash movements to Holdings without offering a second form',async()=>{
   mock.response.mockImplementation(async()=>reply(result));
   render(signed(<HoldingsPerformance/>));
-  await screen.findByText('Gain/loss since 1 Jan 2026');
-  fireEvent.click(screen.getByText(words.flowTitle,{selector:'summary'}));
-  fireEvent.click(screen.getByRole('button',{name:words.recordFlow}));
-  await screen.findByText(words.flowInvalid);
-  expect(mock.response).toHaveBeenCalledTimes(1);
-  fireEvent.change(screen.getByLabelText(words.flowTitle,{selector:'select'}),{target:{value:'withdrawal'}});
-  fireEvent.change(screen.getByLabelText(words.amount),{target:{value:'100'}});
-  fireEvent.click(screen.getByRole('button',{name:words.recordFlow}));
-  await waitFor(()=>expect(mock.response).toHaveBeenCalledTimes(2));
-  expect(JSON.parse(mock.response.mock.calls[1][1].body)).toMatchObject({action:'flow',amount_ils:'-100'});
+  await screen.findByRole('table',{name:words.table});
+  expect(screen.queryByText('Money added or withdrawn')).toBeNull();
+  expect(screen.queryByRole('button',{name:'Record cash movement',hidden:true})).toBeNull();
+  expect(screen.getByText(words.trades).textContent).toMatch(/unallocated cash in Holdings/);
+  expect(mock.response.mock.calls).toEqual([['/api/holdings-performance',{}]]);
 });
 
 it('requires confirmation before replacing an existing baseline',async()=>{
