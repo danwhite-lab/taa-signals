@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import text from "../content/today.json";
 
 const mock = vi.hoisted(() => ({ response: vi.fn(), portfolioResponse:vi.fn(), portfolios: [{id:"fixture",is_default:true,updated_at:"revision-1",payload:{name:"Fake portfolio"}}] }));
-vi.mock("../lib/api", () => ({ authorizedResponse: (path:string, init?:RequestInit) => path === "/api/portfolios" ? (mock.portfolioResponse.getMockImplementation() ? mock.portfolioResponse() : Promise.resolve(new Response(JSON.stringify(mock.portfolios)))) : init === undefined ? mock.response(path) : mock.response(path,init), ApiError: class extends Error { constructor(public status: number, message: string) { super(message); } } }));
+vi.mock("../lib/api", () => ({ authorizedResponse: (path:string, init?:RequestInit) => path === "/api/holdings-performance" ? Promise.resolve(new Response(JSON.stringify({performance:{started:false},account_hash:'fixture',workspace_revision:1}))) : path === "/api/portfolios" ? (mock.portfolioResponse.getMockImplementation() ? mock.portfolioResponse() : Promise.resolve(new Response(JSON.stringify(mock.portfolios)))) : init === undefined ? mock.response(path) : mock.response(path,init), ApiError: class extends Error { constructor(public status: number, message: string) { super(message); } } }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/today/" }));
 vi.mock("../lib/supabaseBrowser", () => ({ supabaseBrowser: () => ({ auth: {
   getSession: async () => ({ data: { session: null }, error: null }),

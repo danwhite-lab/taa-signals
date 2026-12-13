@@ -11,6 +11,7 @@ import { SignedInUserContext } from "../../components/AuthGate";
 import { readSavedToday, completeToday, completePreview, displayableToday, loadedTodayTime, loadedBeforeToday } from "../../lib/today-local-result";
 import { activePortfolio, activateDeviceUser, syncPortfolio, scopeEvent, readDeviceResult, saveDeviceResult, type ResultScope } from "../../lib/device-results";
 import StrategyHealth from "../../components/StrategyHealth";
+import HoldingsPerformance from "../../components/HoldingsPerformance";
 import HistorySources, { type HistorySleeve } from "./history-sources";
 import { fundName, modelCaption } from "../../lib/picker-display";
 import styles from "./today.module.css";
@@ -130,6 +131,7 @@ function TodayView({ userId, portfolio, scopeReady, metadataBusy, refreshVersion
     && value.signals.every(row=>!row.error_code && (row.status_code==="ok" || signalAwaitingPrice(row)));
   const actionMessage=onlyExecutionPending ? text.executionPlanPending : text.actions[currentComplete && value ? value.monthly_action : "unavailable"];
   return <main className="today-page"><h1>{text.title}</h1>
+    <HoldingsPerformance compact refreshVersion={refreshVersion}/>
     <button className="btn btn-primary" disabled={busy || metadataBusy} onClick={mainRefresh}>{text.refresh}</button>
     {(busy || (!value && metadataBusy)) && <p role="status">{text.loading}</p>}{scopeError && <p role="alert">{scopeError}</p>}{error && <p role="alert">{error}</p>}
     {value && (!value.has_default ? <div className="signal-info"><Markdown>{text.setup}</Markdown></div> : <>

@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import text from "../../content/rebalance.json";
 import holdings from "../../content/holdings.json";
+import performanceWords from "../../content/performance.json";
+import HoldingsPerformance from "../../components/HoldingsPerformance";
 import pickerStyles from "../../components/search-picker.module.css";
 import { ActualFundLabel, ChoiceDetails, FundFacts, MetadataStatus, SearchResults, usePickerMetadata } from "../../components/SearchPicker";
 import pickerWords from "../../content/pickers.json";
@@ -150,6 +152,7 @@ export default function RebalanceHoldings() {
   const [rows, setRows] = useState<Row[]>([]);
   const [roles,setRoles] = useState<Record<string,string>>({});
   const [cash, setCash] = useState(""); const [fx, setFx] = useState(""); const [fxDate, setFxDate] = useState("");
+  const [externalFlow,setExternalFlow]=useState("");
   const [money, setMoney] = useState("0"); const [portfolio, setPortfolio] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false); const [paused, setPaused] = useState(false); const [busy, setBusy] = useState(false);
   const [error, setError] = useState(""); const [message, setMessage] = useState(""); const [changed, setChanged] = useState(false);
@@ -213,7 +216,8 @@ export default function RebalanceHoldings() {
     if (rows.some(row=>!row.Remove && roles[String(row.Security)]==='companion' && !row['Companion of'])) throw new Error(holdings.chooseCompanion);
     return request<Preview>("/api/rebalance/editor", { ...args(), rows: rows.map(row => ({ ...row,
       "Manual price per unit": row["Manual price per unit"] === "" ? null : row["Manual price per unit"], "Price date": row["Price date"] || null })),
-      cash, manual_fx: fx, manual_fx_date: fxDate || null });
+      cash, manual_fx: fx, manual_fx_date: fxDate || null,
+      ...(state?.account.performance && externalFlow.trim() ? {external_flow_ils:externalFlow.trim()} : {}) });
   }
   async function convert() {
     const at = generation.current; const value = await editor(); if (at === generation.current) {
@@ -226,6 +230,7 @@ export default function RebalanceHoldings() {
     if (result.uncertain) { setPaused(true); setError(text.uncertain); }
     if (!result.saved) return;
     setMessage(recorded ? text.recorded : text.saved);
+    setExternalFlow("");
     setPlan(null); setRecording(false);
     if (recorded) setMoney("0");
     if (!result.uncertain) {
@@ -292,6 +297,7 @@ export default function RebalanceHoldings() {
       <button className="btn btn-secondary" disabled={busy} onClick={() => { if (!dirty || window.confirm(text.reloadConfirm)) void action(load); }}>{text.reload}</button>
     </details>}
     {state && <>
+      <HoldingsPerformance accountHash={state.account_hash} disabled={busy||paused||dirty} onBusyChange={setBusy} onUpdated={load}/>
 
       {!!state.blocked.length && <p className="signal-warning">{text.missing} {state.blocked.map(key => state.instruments[key].label).join(", ")}</p>}
       {!!staleFunds.length && <details className="signal-warning">
@@ -366,6 +372,9 @@ export default function RebalanceHoldings() {
           {fundPickerOpen && <button type="button" className="btn btn-secondary" onClick={closeFundPicker}>{pickerWords.done}</button>}
         </details>
             <label>{text.cash}<input value={cash} inputMode="decimal" disabled={busy} onChange={event => { invalidate(true); setCash(event.target.value); }} /></label>
+            {!!state.account.performance && <details><summary>{performanceWords.editFlow}</summary>
+              <p>{performanceWords.editFlowHelp}</p><label>{performanceWords.editFlow}<input value={externalFlow} inputMode="decimal" disabled={busy}
+                onChange={event=>{invalidate(true);setExternalFlow(event.target.value);}}/></label></details>}
 
 
             <button className="btn btn-primary" disabled={busy || paused} onClick={() => void action(async () => {
