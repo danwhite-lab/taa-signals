@@ -21,7 +21,7 @@ import * as fmt from "../../lib/format";
 
 type Row = Record<string, string | boolean | null>;
 type Instrument = { id: string; identifier: string; market: string; currency: string; label: string };
-type Account = { revision: number; cash_ils: string; manual_fx?: string | null; manual_fx_date?: string | null; [key: string]: unknown };
+type Account = { revision: number; cash_ils: string; performance?: {paused?: string | null} | null; manual_fx?: string | null; manual_fx_date?: string | null; [key: string]: unknown };
 type Quote = Record<string, unknown>;
 type State = { workspace_revision: number; account: Account; account_hash: string; portfolio_id: string | null; allocation_mode: AllocationMode;
   portfolios: { id: string; name: string; is_default?: boolean }[]; rows: Row[]; instruments: Record<string, Instrument>; quotes: Record<string, Quote>;
@@ -234,9 +234,35 @@ function RebalanceView({userId, portfolioScope}:{userId:string|null;portfolioSco
     setLoadedAt(saveRebalance(userId, value, portfolioScope));
   }
   async function refreshView() {
-    const value = await request<State>("/api/rebalance/refresh", {portfolio_id:portfolio});
+    let value: State;
+    try {
+      value = await request<State>("/api/rebalance/refresh", {portfolio_id:portfolio});
+    } catch (failure) {
+      throw new Error(text.refreshFailed.replace("{reason}", failure instanceof Error ? failure.message : text.error));
+    }
     if (!alive.current) return;
     seed(value); remember(value); setPaused(false); setMessage("");
+    if (!value.account.performance || value.account.performance.paused) return;
+
+    // Use the refreshed account hash, not the saved view's. Re-read the
+    // workspace after the checkpoint so later edits use its new revision.
+    clearSavedRebalance(userId);
+    let checkpointSaved = false;
+    try {
+      await request("/api/holdings-performance", {action:"refresh", account_hash:value.account_hash});
+      checkpointSaved = true;
+      if (!alive.current) return;
+      const query = value.portfolio_id ? `?portfolio_id=${encodeURIComponent(value.portfolio_id)}` : "";
+      const updated = await request<State>(`/api/rebalance${query}`);
+      if (!alive.current) return;
+      seed(updated); remember(updated);
+    } catch (failure) {
+      if (!alive.current) return;
+      // A failed response may still have saved a checkpoint. Never retry this
+      // write automatically or let edits proceed with an uncertain revision.
+      if (checkpointSaved || !(failure instanceof RebalanceError) || failure.status !== 400) setPaused(true);
+      setError(failure instanceof RebalanceError && failure.status === 409 ? performanceWords.conflict : performanceWords.refreshFailed);
+    }
   }
   async function loadCatalogue() {
     if (catalogue) return;
@@ -340,9 +366,7 @@ function RebalanceView({userId, portfolioScope}:{userId:string|null;portfolioSco
   return <main className="rebalance-page"><h1>{text.title}</h1>
     {loadedAt && <p>{text.loaded.replace("{time}", loadedTodayTime(loadedAt))}{loadedBeforeToday(loadedAt) && <> {text.savedPreviousDay}</>}</p>}
     {state && <button className="btn btn-secondary" disabled={busy} onClick={() => {
-      if (!dirty || window.confirm(text.reloadConfirm)) void action(async () => {
-        try { await refreshView(); } catch (failure) { throw new Error(text.refreshFailed.replace("{reason}", failure instanceof Error ? failure.message : text.error)); }
-      });
+      if (!dirty || window.confirm(text.reloadConfirm)) void action(refreshView);
     }}>{text.refreshView}</button>}
     {busy && <p role="status">{state ? text.working : text.loading}</p>}
     {!state && <>{message && <p role="status">{message}</p>}{error && <p role="alert">{error}</p>}</>}

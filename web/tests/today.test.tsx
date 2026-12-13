@@ -222,7 +222,7 @@ it.each(["nothing_to_do", "cannot_price", "valuation_failed"] as const)("keeps t
   expect(screen.queryByRole("table", { name: text.whatToDo })).toBeNull();
 });
 
-it("links to Rebalance Holdings when the account has no holdings", async () => {
+it("links to Holdings when the account has no holdings", async () => {
   mock.response.mockResolvedValue(json(payload));
   render(<Page />);
   const link = await screen.findByRole("link", { name: text.noHoldings });
@@ -322,7 +322,7 @@ it("uses content-file words with no financial math or server data writes", () =>
     { label: "Today", href: "/today/" },
     { label: "Signals", href: "/signals/" },
     { label: "Portfolio", href: "/portfolio/" },
-    { label: "Rebalance Holdings", href: "/rebalance-holdings/" },
+    { label: "Holdings", href: "/rebalance-holdings/" },
     { label: "Backtest", href: "/backtest/" },
     { label: "Research", href: "/research/" },
     { label: "Compare", href: "/compare/" },

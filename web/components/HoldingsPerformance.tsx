@@ -51,38 +51,52 @@ export default function HoldingsPerformance({compact=false,accountHash,refreshVe
     if(reply && !flight.current && refreshVersion>seen.current){seen.current=refreshVersion;if(reply.performance.started && !reply.performance.unavailable)void run('refresh');}
   },[refreshVersion,reply?.account_hash,busy]);
   const value=reply?.performance;
-  const show=!!(value?.started && !value.unavailable && value.overall);
+  const overall = value?.started && !value.unavailable ? value.overall : undefined;
+  const lastTrade = value?.last_trade;
+  const showLastTradeColumn = value?.holdings?.some(row => row.last_trade != null);
+  const gain = (item:Period) => money(item.gain_ils) + (item.return == null ? '' : ` · ${percent(item.return)}`);
   function period(item:Period|undefined|null,title:string){return <article><h3>{title}</h3>{item ? <>
     <strong>{money(item.gain_ils)} · {percent(item.return)}</strong><p>{words.since.replace('{date}',fmt.date(item.since))}</p>
-    {!compact && <dl><dt>{words.netFlow}</dt><dd>{money(item.net_flow_ils)}</dd><dt>{words.annualised}</dt><dd>{percent(item.annualised)}</dd></dl>}
   </> : <p>{words.noTrade}</p>}</article>;}
   return <section id="my-performance" className={`${styles.panel} ${compact ? styles.compact : ''}`} aria-label={words.title}>
     <h2>{words.title}</h2>
-    {!compact && <p>{words.intro}</p>}
     {busy && <p role="status">{words.working}</p>}{error && <p role="alert">{error}</p>}
     {!reply && userId && !error && <p role="status">{words.loading}</p>}
     {value?.unavailable && <p role="alert">{words.unavailable}</p>}
     {value && !value.started && <p>{words.empty}</p>}
-    {show && <>
-      {value.as_of && <p>{words.asOf.replace('{date}',fmt.date(value.as_of))}</p>}
-      <p>{words.value}: <strong>{money(value.value_ils)}</strong></p>
-      <div className={styles.cards}>{period(value.overall,words.overall)}{period(value.last_trade,words.lastTrade)}</div>
-      {!compact && <><p>{words.method}</p><p>{words.annualWait}</p><p>{words.prices}</p>
-        <div className={styles.tableScroll}><table className={styles.table} aria-label={words.table}>
-          <thead><tr><th>{words.holding}</th><th>{words.value}</th><th>{words.overall}</th><th>{words.lastTrade}</th><th>{words.priceDate}</th></tr></thead>
-          <tbody>{value.holdings?.map(row=><tr key={row.id}><td>{row.label}</td><td>{money(row.value_ils)}</td>
-            <td>{money(row.overall.gain_ils)} · {percent(row.overall.return)}</td><td>{row.last_trade ? `${money(row.last_trade.gain_ils)} · ${percent(row.last_trade.return)}` : words.unknown}</td>
-            <td>{row.price_date ? fmt.date(row.price_date) : words.unknown}</td></tr>)}</tbody>
-        </table></div></>}
-    </>}
+    {overall && (compact ? <>
+      {value?.as_of && <p>{words.asOf.replace('{date}',fmt.date(value.as_of))}</p>}
+      <p>{words.value}: <strong>{money(value?.value_ils)}</strong></p>
+      <div className={styles.cards}>{period(overall,words.overall)}{period(lastTrade,words.lastTrade)}</div>
+    </> : <>
+      <dl className={styles.summary}>
+        {value?.value_ils != null && <div><dt>{words.accountValue}</dt><dd>{money(value.value_ils)}</dd></div>}
+        <div><dt>{words.gainSince.replace('{date}',fmt.date(overall.since))}</dt><dd>{gain(overall)}</dd></div>
+        {value?.as_of && <div><dt>{words.lastUpdated}</dt><dd>{fmt.date(value.as_of)}</dd></div>}
+      </dl>
+      <div className={styles.tableScroll}><table className={styles.table} aria-label={words.table}>
+        <thead><tr><th>{words.holding}</th><th>{words.value}</th><th>{words.overall}</th>{showLastTradeColumn && <th>{words.lastTrade}</th>}<th>{words.priceDate}</th></tr></thead>
+        <tbody>{value?.holdings?.map(row=><tr key={row.id}><td>{row.label}</td><td>{money(row.value_ils)}</td>
+          <td>{gain(row.overall)}</td>{showLastTradeColumn && <td>{row.last_trade ? gain(row.last_trade) : words.unknown}</td>}
+          <td>{row.price_date ? fmt.date(row.price_date) : words.unknown}</td></tr>)}</tbody>
+      </table></div>
+    </>)}
     {compact ? <Link href="/rebalance-holdings/#my-performance">{words.details}</Link> : <>
-      <p>{words.trades}</p>{disabled && <p>{words.unsaved}</p>}
+      <details><summary>{words.howItWorks}</summary>
+        <p>{words.intro}</p><p>{words.method}</p><p>{words.prices}</p><p>{words.trades}</p>
+        {overall && <dl className={styles.summary}>
+          {overall.annualised != null && <div><dt>{words.annualised}</dt><dd>{percent(overall.annualised)}</dd></div>}
+          {lastTrade && <div><dt>{words.lastTrade}: {fmt.date(lastTrade.since)}</dt><dd>{gain(lastTrade)}</dd></div>}
+          <div><dt>{words.netFlow}</dt><dd>{money(overall.net_flow_ils)}</dd></div>
+        </dl>}
+        {overall && overall.annualised == null && <p>{words.annualWait}</p>}
+      </details>
+      {disabled && <p>{words.unsaved}</p>}
       <div className={styles.controls}>
         {!value?.started && <button className="btn btn-primary" disabled={!reply||busy||disabled} onClick={()=>void run('start')}>{words.start}</button>}
-        {value?.started && <><button className="btn btn-secondary" disabled={busy||disabled||!!value.unavailable} onClick={()=>void run('refresh')}>{words.refresh}</button>
-          <button className="btn btn-secondary" disabled={busy||disabled} onClick={()=>void run('start')}>{words.restart}</button></>}
+        {value?.started && <button className="btn btn-secondary" disabled={busy||disabled} onClick={()=>void run('start')}>{words.restart}</button>}
       </div>
-      {show && <details><summary>{words.flowTitle}</summary><p>{words.flowHelp}</p>
+      {overall && <details><summary>{words.flowTitle}</summary><p>{words.flowHelp}</p>
         <div className={styles.controls}><label>{words.flowTitle}<select value={direction} disabled={busy||disabled} onChange={event=>setDirection(event.target.value)}>
           <option value="deposit">{words.deposit}</option><option value="withdrawal">{words.withdrawal}</option></select></label>
           <label>{words.amount}<input value={amount} inputMode="decimal" disabled={busy||disabled} onChange={event=>setAmount(event.target.value)}/></label>
