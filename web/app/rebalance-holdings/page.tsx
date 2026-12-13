@@ -143,7 +143,15 @@ function CurrentAllocation({ state }: { state: State }) {
 export default function RebalanceHoldings() {
   const [planPickerOpen, setPlanPickerOpen] = useState(false);
   const planPickerButton = useRef<HTMLButtonElement>(null);
-  const [step, setStep] = useState<"holdings" | "action">("holdings");
+  const [step, setStep] = useState<"holdings" | "action" | "performance">("holdings");
+  useEffect(() => {
+    const revealPerformance = () => {
+      if (window.location.hash === "#my-performance") setStep("performance");
+    };
+    revealPerformance();
+    window.addEventListener("hashchange", revealPerformance);
+    return () => window.removeEventListener("hashchange", revealPerformance);
+  }, []);
   const [actionTab, setActionTab] = useState<"balance" | "sell" | "buy" | "details">("balance");
   const actionTabs = ["balance", "sell", "buy", "details"] as const;
   function openBuy() { setStep("action"); setActionTab("buy"); }
@@ -297,8 +305,6 @@ export default function RebalanceHoldings() {
       <button className="btn btn-secondary" disabled={busy} onClick={() => { if (!dirty || window.confirm(text.reloadConfirm)) void action(load); }}>{text.reload}</button>
     </details>}
     {state && <>
-      <HoldingsPerformance accountHash={state.account_hash} disabled={busy||paused||dirty} onBusyChange={setBusy} onUpdated={load}/>
-
       {!!state.blocked.length && <p className="signal-warning">{text.missing} {state.blocked.map(key => state.instruments[key].label).join(", ")}</p>}
       {!!staleFunds.length && <details className="signal-warning">
         <summary>{(staleFunds.length === 1 ? text.stalePricesOne : text.stalePricesMany).replace("{count}", String(staleFunds.length))}</summary>
@@ -319,7 +325,7 @@ export default function RebalanceHoldings() {
       {plan && state.partial && <p>{text.partial}</p>}
       <div className="rebalance-workflow">
       <nav className="rebalance-steps" aria-label={text.stepNavigation}>
-        {(["holdings", "action"] as const).map(value => <button type="button" key={value} aria-current={step === value ? "step" : undefined} onClick={() => setStep(value)}>{text.steps[value]}</button>)}
+        {(["holdings", "action", "performance"] as const).map(value => <button type="button" key={value} disabled={busy} aria-current={step === value ? "step" : undefined} onClick={() => setStep(value)}>{text.steps[value]}</button>)}
       </nav>
       <div className="rebalance-step-content">
       {planId && <button type="button" className="rebalance-plan-chip" onClick={openBuy}>{text.planChip} · {changed ? text.staleChip : text.currentChip}</button>}
@@ -476,7 +482,9 @@ export default function RebalanceHoldings() {
 
         <button className="btn btn-secondary" disabled={busy || paused} onClick={() => void action(() => refresh())}>{text.refresh}</button>
       </details>
-      </div></div></div>
+      </div>
+      {step === "performance" && <HoldingsPerformance accountHash={state.account_hash} disabled={busy||paused||dirty} onBusyChange={setBusy} onUpdated={load}/>}
+      </div></div>
     </>}
     <footer>{text.neverOrders}</footer>
   </main>;

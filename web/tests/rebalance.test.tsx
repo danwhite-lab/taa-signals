@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { readFileSync } from "node:fs";
 import text from "../content/rebalance.json";
 import holdings from "../content/holdings.json";
+import performance from "../content/performance.json";
 const mock = vi.hoisted(() => ({ request: vi.fn(), save: vi.fn(), mode: vi.fn() }));
 vi.mock("../lib/rebalanceApi", () => ({ rebalanceRequest: mock.request, saveHoldings: mock.save, saveAllocationMode: mock.mode,
   RebalanceError: class extends Error { constructor(public status: number, message: string) { super(message); } } }));
@@ -28,6 +29,32 @@ const state = { workspace_revision: 1, allocation_mode: "proportional", account_
 const candidate = { ...state.account, last_operation_id: "fake-operation", revision: 1 };
 const preview = { account: candidate, preview: [{ Fund: item.label, "Units to save": "2.00" }], errors: [] };
 const plan = { id: "fake-plan", orders: [{ id: item.id, units: 2, estimated_ils: "70" }], leftover_ils: "5" };
+
+it("offers unnumbered Holdings, Action and Performance sections and keeps the tracker in Performance", async () => {
+  mock.request.mockResolvedValue(state); render(<Page />);
+  const navigation = await screen.findByRole("navigation", {name:text.stepNavigation});
+  expect(within(navigation).getAllByRole("button").map(button => button.textContent)).toEqual(["Holdings", "Action", "Performance"]);
+  expect(screen.queryByRole("region", {name:performance.title})).toBeNull();
+  expect(screen.getByLabelText(text.columns.Units+' '+item.id).closest('[hidden]')).toBeNull();
+  fireEvent.click(within(navigation).getByRole("button", {name:"Performance"}));
+  expect(screen.getByRole("region", {name:performance.title})).toBeTruthy();
+  expect(screen.getByLabelText(text.columns.Units+' '+item.id).closest('[hidden]')).toBeTruthy();
+  fireEvent.click(within(navigation).getByRole("button", {name:"Action"}));
+  expect(screen.queryByRole("region", {name:performance.title})).toBeNull();
+  fireEvent.click(within(navigation).getByRole("button", {name:"Holdings"}));
+  expect(screen.getByLabelText(text.columns.Units+' '+item.id).closest('[hidden]')).toBeNull();
+});
+
+it("opens the Performance section from Today's performance details link", async () => {
+  window.history.replaceState(null, "", "/rebalance-holdings/#my-performance");
+  try {
+    mock.request.mockResolvedValue(state); render(<Page />);
+    expect(await screen.findByRole("region", {name:performance.title})).toBeTruthy();
+    expect(screen.getByRole("button", {name:"Performance"}).getAttribute("aria-current")).toBe("step");
+  } finally {
+    window.history.replaceState(null, "", "/rebalance-holdings/");
+  }
+});
 function chooseRole(id:string,name:string){fireEvent.change(screen.getByRole('combobox',{name:holdings.role+' '+id}),{target:{value:Object.entries(holdings.roles).find(([,label])=>label===name)![0]}});}
 function priceDetails(id:string){return document.getElementById('holding-options-'+encodeURIComponent(id))!;}
 function expandHolding(id:string){const fund=screen.getByLabelText(text.columns.Units+' '+id).closest('tr')!;fireEvent.click(within(fund).getByRole('button',{name:/Details for/}));}
