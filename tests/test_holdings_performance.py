@@ -107,47 +107,68 @@ def refresh(book, at, price='10'):
     return p.summary(book)
 
 
-def test_rolling_return_reuses_existing_baseline_without_restart_and_requires_exact_day():
-    book = tracked('0', '100')  # Legacy data starts without a history list.
-    assert 'daily' not in book['performance']
-    assert refresh(book, '2026-01-30', '11')['last_30_days'] is None
-    recent = refresh(book, '2026-01-31', '12')['last_30_days']
-    assert recent['since'].startswith('2026-01-01')
-    assert recent['gain_ils'] == 200
-    assert recent['return'] == pytest.approx(.2)
-    # No 2 January snapshot: do not call a 31-day return a 30-day return.
-    assert refresh(book, '2026-02-01', '12')['last_30_days'] is None
-    assert refresh(book, '2026-03-01', '13')['last_30_days']['since'].startswith('2026-01-30')
+def test_this_month_resets_and_preserves_the_since_tracking_return():
+    book = tracked('0', '100')
+    january = refresh(book, '2026-01-30', '11')
+    assert january['this_month']['since_date'] == '2026-01-01'
+    assert january['this_month']['gain_ils'] == 100
+    february = refresh(book, '2026-02-03', '12')  # No opening-day checkpoint.
+    assert february['this_month']['since_date'] == '2026-02-03'
+    assert february['this_month']['gain_ils'] == 0
+    later = refresh(book, '2026-02-25', '13')
+    assert later['this_month']['gain_ils'] == 100
+    assert later['this_month']['return'] == pytest.approx(100 / 1200)
+    assert later['overall']['gain_ils'] == 300
+    assert later['overall']['since'].startswith('2026-01-01')
 
 
-def test_rolling_uses_latest_checkpoint_on_reference_day_and_excludes_cash_flows():
+def test_month_start_is_first_saved_valuation_even_if_refreshed_again_same_day():
+    book = tracked('0', '100')
+    refresh(book, '2026-02-03T08:00:00Z', '11')
+    updated = refresh(book, '2026-02-03T18:00:00Z', '12')
+    assert updated['this_month']['since'] == '2026-02-03T08:00:00+00:00'
+    assert updated['this_month']['gain_ils'] == 100
+    assert book['performance']['daily'][-1]['at'] == '2026-02-03T18:00:00+00:00'
+    assert refresh(book, '2026-02-27', '13')['this_month']['gain_ils'] == 200
+
+
+def test_month_reset_uses_the_israeli_calendar_and_restart_clears_old_values():
+    book = tracked('0', '100')
+    january = refresh(book, '2026-01-31T21:59:59Z', '11')
+    assert january['this_month']['since_date'] == '2026-01-01'
+    february = refresh(book, '2026-01-31T22:00:00Z', '12')
+    assert february['this_month']['since_date'] == '2026-02-01'
+    assert february['this_month']['gain_ils'] == 0
+    refresh(book, '2026-02-05', '13')
+    book['performance'] = p.start(book['performance']['latest'])
+    after_restart = p.summary(book)['this_month']
+    assert after_restart['since_date'] == '2026-02-05'
+    assert after_restart['gain_ils'] == 0
+
+
+def test_monthly_gain_excludes_deposits_and_withdrawals():
     old = tracked('200', '100')
-    refresh(old, '2026-01-10T08:00:00Z', '10')
-    refresh(old, '2026-01-10T18:00:00Z', '12')
+    refresh(old, '2026-02-03', '12')
     deposited = deepcopy(old)
     deposited['cash_ils'] = '500'
-    p.changed(old, deposited, prices('12', '2026-01-20'), {}, '2026-01-20')
+    p.changed(old, deposited, prices('12', '2026-02-12'), {}, '2026-02-12')
     withdrawn = deepcopy(deposited)
     withdrawn['cash_ils'] = '400'
-    p.changed(deposited, withdrawn, prices('12', '2026-01-25'), {}, '2026-01-25')
-    recent = refresh(withdrawn, '2026-02-09T18:00:00Z', '13')['last_30_days']
-    assert recent['since'] == '2026-01-10T18:00:00+00:00'
+    p.changed(deposited, withdrawn, prices('12', '2026-02-21'), {}, '2026-02-21')
+    recent = refresh(withdrawn, '2026-02-28', '13')['this_month']
     assert recent['net_flow_ils'] == 200
     assert recent['gain_ils'] == 100
-    assert recent['return'] == pytest.approx(100 / (1400 + 300 * 20.75/30 - 100 * 15.75/30))
+    assert recent['return'] == pytest.approx(100 / (1400 + 300 * 16/25 - 100 * 7/25))
     assert p.summary(withdrawn)['overall']['gain_ils'] == 300
 
 
-def test_daily_history_stays_small_and_restart_clears_it():
-    from datetime import date, timedelta
-
-    book = tracked()
-    for days in range(1, 70):
-        refresh(book, (date(2026, 1, 1) + timedelta(days=days)).isoformat())
-    tracker = book['performance']
-    assert len(tracker['daily']) == 31
-    assert all(set(point) == {'at', 'total', 'event_index'} for point in tracker['daily'])
-    assert p.summary(book)['last_30_days']['gain_ils'] == 0
-    assert tracker['baseline']['at'].startswith('2026-01-01')
-    book['performance'] = p.start(tracker['latest'])
-    assert p.summary(book)['last_30_days'] is None
+def test_legacy_daily_checkpoint_is_reused_without_writing_or_resetting():
+    book = tracked('0', '100')
+    refresh(book, '2026-02-03', '11')
+    refresh(book, '2026-02-12', '12')
+    del book['performance']['month_start']
+    before = deepcopy(book)
+    assert p.summary(book)['this_month']['since_date'] == '2026-02-03'
+    assert book == before
+    assert refresh(book, '2026-02-28', '13')['this_month']['gain_ils'] == 200
+    assert book['performance']['month_start']['at'].startswith('2026-02-03')
