@@ -130,8 +130,8 @@ it('shows the monthly change and its actual start date on a separate row',async(
   mock.response.mockImplementation(async()=>reply({...result,performance:{...result.performance,
     as_of:'2026-02-12',this_month:{...period,since:'2026-02-02T22:00:00Z',since_date:'2026-02-03',gain_ils:0,return:0}}}));
   render(signed(<HoldingsPerformance/>));
-  const label=await screen.findByText(words.thisMonth);
-  expect(within(label).getByText('(since 3 Feb 2026)')).toBeTruthy();
+  const date=await screen.findByText('(since 3 Feb 2026)');
+  const label=date.closest('dt')!;
   expect([...label.parentElement!.querySelectorAll('dd span')].map(value=>value.textContent)).toEqual(['₪0.00',' (0.00%)']);
   const labels=[...label.closest('dl')!.querySelectorAll('dt')].map(node=>node.textContent?.replace(/\s+/g,' ').trim());
   expect(labels).toEqual([words.accountValue,'Gain/loss since 1 Jan 2026','This month (since 3 Feb 2026)',words.lastUpdated]);
@@ -151,6 +151,23 @@ it('hides last month’s result until a current-month valuation has been saved',
     as_of:'2026-01-31T21:59:59Z',this_month:{...period,since_date:'2026-01-01'}}}));
   render(signed(<HoldingsPerformance/>));
   await screen.findByRole('table',{name:words.table});
-  expect(screen.queryByText(words.thisMonth)).toBeNull();
+  expect(screen.queryByText(/since 1 Jan 2026/, {selector:'small'})).toBeNull();
   expect(summaryGain()).toBeTruthy();
+});
+
+it('shows each holding’s month gain beside its since-tracking amount, or a dash without a starting value',async()=>{
+  vi.spyOn(Date,'now').mockReturnValue(Date.parse('2026-02-12T12:00:00Z'));
+  const holding=result.performance.holdings[0];
+  mock.response.mockImplementation(async()=>reply({...result,performance:{...result.performance,
+    as_of:'2026-02-12',this_month:{...period,since_date:'2026-02-03'},
+    holdings:[{...holding,this_month:{...period,gain_ils:-15,return:-.015}},
+      {...holding,id:'TASE:7654321',label:'No snapshot',this_month:null}]}}));
+  render(signed(<HoldingsPerformance/>));
+  const table=await screen.findByRole('table',{name:words.table});
+  const headers=within(table).getAllByRole('columnheader').map(node=>node.textContent);
+  const i=headers.indexOf(words.thisMonth);
+  expect(i).toBe(headers.indexOf(words.overall)+1);
+  const [fund,missing]=within(table).getAllByRole('row').slice(1);
+  expect(within(fund).getAllByRole('cell')[i].textContent).toMatch(/15\.00 · -1\.50%/);
+  expect(within(missing).getAllByRole('cell')[i].textContent).toBe(words.unknown);
 });

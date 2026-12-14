@@ -172,3 +172,56 @@ def test_legacy_daily_checkpoint_is_reused_without_writing_or_resetting():
     assert book == before
     assert refresh(book, '2026-02-28', '13')['this_month']['gain_ils'] == 200
     assert book['performance']['month_start']['at'].startswith('2026-02-03')
+
+
+def test_monthly_holdings_use_independent_values_and_preserve_the_same_day_opening_snapshot():
+    book = tracked('0', '100')
+    second = 'TASE:7654321'
+    book['positions'][second] = {'label': 'Second', 'units': '100', 'currency': 'ILS'}
+    def record(at, first_price, second_price, start=False):
+        quotes = {**prices(first_price, at[:10]), second: {'price': second_price, 'as_of': at[:10]}}
+        point = p.valuation(book, quotes, {}, at)
+        book['performance'] = p.start(point) if start else p.update(book['performance'], point)
+        return p.summary(book)
+
+    record('2026-01-01', '10', '10', start=True)
+    record('2026-02-02T08:00:00Z', '12', '10')
+    record('2026-02-02T18:00:00Z', '13', '9.5')
+    result = record('2026-02-12', '14', '9')
+    funds = {row['id']: row['this_month'] for row in result['holdings']}
+    assert funds['TASE:1234567']['gain_ils'] == 200
+    assert funds['TASE:1234567']['return'] == pytest.approx(200 / 1200)
+    assert funds[second]['gain_ils'] == -100
+    assert funds[second]['return'] == pytest.approx(-.10)
+    assert result['this_month']['gain_ils'] == 100
+    assert result['overall']['gain_ils'] == 300
+
+
+def test_monthly_holding_return_uses_recorded_buy_cost_not_invested_amount_as_gain():
+    book = tracked()
+    refresh(book, '2026-02-02')
+    bought = deepcopy(book)
+    bought['positions']['TASE:1234567']['units'] = '10'
+    bought['cash_ils'] = '890'
+    p.changed(book, bought, prices('10', '2026-02-04'), {}, '2026-02-04',
+              external='0', fund_flows={'TASE:1234567': '110'})
+    result = refresh(bought, '2026-02-09', '12')['holdings'][0]['this_month']
+    assert result['since'].startswith('2026-02-04')
+    assert result['gain_ils'] == 10
+    assert result['return'] == pytest.approx(10 / 110)
+
+
+def test_legacy_month_shows_real_holding_values_only_if_original_breakdown_exists():
+    book = tracked('0', '100')
+    refresh(book, '2026-01-12', '12')
+    del book['performance']['month_start']['holdings']
+    # The original January baseline has the exact fund values.
+    assert p.summary(book)['holdings'][0]['this_month']['gain_ils'] == 200
+    refresh(book, '2026-02-02', '12')
+    refresh(book, '2026-02-12', '13')
+    del book['performance']['month_start']['holdings']
+    # February's account-only checkpoint is still usable at account level.
+    result = p.summary(book)
+    assert result['this_month']['gain_ils'] == 100
+    assert result['holdings'][0]['this_month'] is None
+    assert refresh(book, '2026-03-03', '14')['holdings'][0]['this_month']['gain_ils'] == 0
