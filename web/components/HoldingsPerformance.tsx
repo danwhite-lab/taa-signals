@@ -53,6 +53,8 @@ export default function HoldingsPerformance({compact=false,accountHash,refreshVe
   const lastTrade = value?.last_trade;
   const showLastTradeColumn = value?.holdings?.some(row => row.last_trade != null);
   const gain = (item:Period) => money(item.gain_ils) + (item.return == null ? '' : ` · ${percent(item.return)}`);
+  const summaryGain = (item:Period) => <><span>{money(item.gain_ils)}</span>
+    {item.return != null && <span> ({percent(item.return)})</span>}</>;
   function period(item:Period|undefined|null,title:string){return <article><h3>{title}</h3>{item ? <>
     <strong>{money(item.gain_ils)} · {percent(item.return)}</strong><p>{words.since.replace('{date}',fmt.date(item.since))}</p>
   </> : <p>{words.noTrade}</p>}</article>;}
@@ -67,13 +69,19 @@ export default function HoldingsPerformance({compact=false,accountHash,refreshVe
       <p>{words.value}: <strong>{money(value?.value_ils)}</strong></p>
       <div className={styles.cards}>{period(overall,words.overall)}{period(lastTrade,words.lastTrade)}</div>
     </> : <>
-      <dl className={styles.summary}>
-        {value?.value_ils != null && <div><dt>{words.accountValue}</dt><dd>{money(value.value_ils)}</dd></div>}
-        <div><dt>{words.gainSince.replace('{date}',fmt.date(overall.since))}</dt><dd><span>{money(overall.gain_ils)}</span>
-          {overall.return != null && <span className={styles.summaryPercent}>{percent(overall.return)}</span>}</dd></div>
-        {rolling && <div><dt>{words.rolling30}</dt><dd><span>{money(rolling.gain_ils)}</span>
-          {rolling.return != null && <span className={styles.summaryPercent}>{percent(rolling.return)}</span>}</dd></div>}
-        {value?.as_of && <div><dt>{words.lastUpdated}</dt><dd>{fmt.date(value.as_of)}</dd></div>}
+      <dl className={styles.overview}>
+        {value?.value_ils != null && <div className={styles.accountValue}>
+          <dt>{words.accountValue}</dt><dd>{money(value.value_ils)}</dd>
+        </div>}
+        <div className={styles.change}>
+          <dt>{words.gainSince.replace('{date}',fmt.date(overall.since))}</dt><dd>{summaryGain(overall)}</dd>
+        </div>
+        {rolling && <div className={styles.change}>
+          <dt>{words.rolling30}</dt><dd>{summaryGain(rolling)}</dd>
+        </div>}
+        {value?.as_of && <div className={styles.updated}>
+          <dt>{words.lastUpdated}</dt><dd>{fmt.date(value.as_of)}</dd>
+        </div>}
       </dl>
       <div className={styles.tableScroll}><table className={styles.table} aria-label={words.table}>
         <thead><tr><th>{words.holding}</th><th>{words.value}</th><th>{words.overall}</th>{showLastTradeColumn && <th>{words.lastTrade}</th>}<th>{words.priceDate}</th></tr></thead>
