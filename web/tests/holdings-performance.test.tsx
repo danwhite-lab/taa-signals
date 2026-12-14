@@ -126,6 +126,7 @@ it('requires confirmation before replacing an existing baseline',async()=>{
 });
 
 it('shows the monthly change and its actual start date on a separate row',async()=>{
+  vi.spyOn(Date,'now').mockReturnValue(Date.parse('2026-02-12T12:00:00Z'));
   mock.response.mockImplementation(async()=>reply({...result,performance:{...result.performance,
     as_of:'2026-02-12',this_month:{...period,since:'2026-02-02T22:00:00Z',since_date:'2026-02-03',gain_ils:0,return:0}}}));
   render(signed(<HoldingsPerformance/>));
@@ -142,4 +143,14 @@ it('shows the shekel gain without empty parentheses when the percentage is unava
   render(signed(<HoldingsPerformance/>));
   await screen.findByRole('table',{name:words.table});
   expect(summaryGain()!.querySelector('dd')!.textContent).toBe('₪100.00');
+});
+
+it('hides last month’s result until a current-month valuation has been saved',async()=>{
+  vi.spyOn(Date,'now').mockReturnValue(Date.parse('2026-01-31T22:00:00Z'));
+  mock.response.mockImplementation(async()=>reply({...result,performance:{...result.performance,
+    as_of:'2026-01-31T21:59:59Z',this_month:{...period,since_date:'2026-01-01'}}}));
+  render(signed(<HoldingsPerformance/>));
+  await screen.findByRole('table',{name:words.table});
+  expect(screen.queryByText(words.thisMonth)).toBeNull();
+  expect(summaryGain()).toBeTruthy();
 });

@@ -14,6 +14,11 @@ type Summary = {started:boolean;unavailable?:string;as_of?:string;value_ils?:num
 type Reply = {performance:Summary;account_hash:string;workspace_revision:number};
 const money=(value:number|undefined)=>value===undefined ? words.unknown : words.money.replace("{value}",fmt.number(value,true));
 const percent=(value:number|null|undefined)=>value==null ? words.unknown : fmt.percent(value);
+const monthFormat = new Intl.DateTimeFormat('en-GB', {timeZone:'Asia/Jerusalem',year:'numeric',month:'2-digit'});
+function currentMonth() {
+  const parts = monthFormat.formatToParts(new Date(Date.now()));
+  return `${parts.find(p=>p.type==='year')?.value}-${parts.find(p=>p.type==='month')?.value}`;
+}
 
 export default function HoldingsPerformance({compact=false,accountHash,refreshVersion=0,disabled=false,onUpdated,onBusyChange}:{
   compact?:boolean;accountHash?:string;refreshVersion?:number;disabled?:boolean;onUpdated?:()=>Promise<void>;onBusyChange?:(busy:boolean)=>void;
@@ -49,7 +54,8 @@ export default function HoldingsPerformance({compact=false,accountHash,refreshVe
   },[refreshVersion,reply?.account_hash,busy]);
   const value=reply?.performance;
   const overall = value?.started && !value.unavailable ? value.overall : undefined;
-  const month = value?.this_month;
+  const savedMonth = value?.this_month;
+  const month = savedMonth?.since_date.slice(0,7) === currentMonth() ? savedMonth : null;
   const lastTrade = value?.last_trade;
   const showLastTradeColumn = value?.holdings?.some(row => row.last_trade != null);
   const gain = (item:Period) => money(item.gain_ils) + (item.return == null ? '' : ` · ${percent(item.return)}`);
