@@ -32,10 +32,10 @@ it('shows just the three summary metrics before the table and collapses the expl
   const table=await screen.findByRole('table',{name:words.table});
   const summary=summaryGain()?.closest('dl')!;
   expect([...summary.querySelectorAll('dt')].map(label=>label.textContent)).toEqual([
-    'Account value','Gain/loss since 1 Jan 2026','Last updated',
+    'Account value','Gain/loss since 1 Jan 2026','Updated',
   ]);
   expect(summary.textContent).toContain('₪1,600.00');
-  expect([...summaryGain()!.querySelectorAll('dd span')].map(value=>value.textContent)).toEqual(['₪100.00','10.00%']);
+  expect([...summaryGain()!.querySelectorAll('dd span')].map(value=>value.textContent)).toEqual(['₪100.00',' (10.00%)']);
   expect(summary.textContent).toContain('1 Mar 2026');
   expect(summary.nextElementSibling?.contains(table)).toBe(true);
   const details=screen.getByText('How it works').closest('details')!;
@@ -52,7 +52,7 @@ it('omits unpopulated trade and annual-return metrics but keeps zero gains',asyn
     overall:zero,last_trade:null,holdings:[{...result.performance.holdings[0],last_trade:null}]}}));
   render(signed(<HoldingsPerformance/>));
   await screen.findByRole('table',{name:words.table});
-  expect([...summaryGain()!.querySelectorAll('dd span')].map(value=>value.textContent)).toEqual(['₪0.00','0.00%']);
+  expect([...summaryGain()!.querySelectorAll('dd span')].map(value=>value.textContent)).toEqual(['₪0.00',' (0.00%)']);
   expect(screen.queryByText(words.lastTrade)).toBeNull();
   expect(screen.queryByText(words.annualised)).toBeNull();
 });
@@ -65,7 +65,7 @@ it('starts only on explicit click and uses the current account hash',async()=>{
   expect(mock.response).toHaveBeenCalledTimes(1);
   fireEvent.click(start);
   await screen.findByText('Gain/loss since 1 Jan 2026');
-  expect([...summaryGain()!.querySelectorAll('dd span')].map(value=>value.textContent)).toEqual(['₪100.00','10.00%']);
+  expect([...summaryGain()!.querySelectorAll('dd span')].map(value=>value.textContent)).toEqual(['₪100.00',' (10.00%)']);
   expect(JSON.parse(mock.response.mock.calls[1][1].body)).toMatchObject({account_hash:'current',action:'start'});
   expect(screen.getByRole('table',{name:words.table}).textContent).toContain('Example fund');
   expect(screen.getByText('27 Feb 2026')).toBeTruthy();
@@ -125,12 +125,20 @@ it('requires confirmation before replacing an existing baseline',async()=>{
   expect(JSON.parse(mock.response.mock.calls[1][1].body)).toMatchObject({action:'start',confirm_restart:true});
 });
 
-it('adds an aligned 30-day row only when an actual window is available',async()=>{
+it('adds a separate 30-day row only when an actual window is available',async()=>{
   mock.response.mockImplementation(async()=>reply({...result,performance:{...result.performance,
     as_of:'2026-02-02',last_30_days:{...period,since:'2026-01-03',gain_ils:0,return:0}}}));
   render(signed(<HoldingsPerformance/>));
   const label=await screen.findByText(words.rolling30);
-  expect([...label.parentElement!.querySelectorAll('dd span')].map(value=>value.textContent)).toEqual(['₪0.00','0.00%']);
+  expect([...label.parentElement!.querySelectorAll('dd span')].map(value=>value.textContent)).toEqual(['₪0.00',' (0.00%)']);
   const labels=[...label.closest('dl')!.querySelectorAll('dt')].map(node=>node.textContent);
   expect(labels).toEqual([words.accountValue,'Gain/loss since 1 Jan 2026',words.rolling30,words.lastUpdated]);
+});
+
+it('shows the shekel gain without empty parentheses when the percentage is unavailable',async()=>{
+  mock.response.mockImplementation(async()=>reply({...result,performance:{...result.performance,
+    overall:{...period,return:null}}}));
+  render(signed(<HoldingsPerformance/>));
+  await screen.findByRole('table',{name:words.table});
+  expect(summaryGain()!.querySelector('dd')!.textContent).toBe('₪100.00');
 });
