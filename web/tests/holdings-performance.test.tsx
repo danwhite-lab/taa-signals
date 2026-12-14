@@ -125,14 +125,15 @@ it('requires confirmation before replacing an existing baseline',async()=>{
   expect(JSON.parse(mock.response.mock.calls[1][1].body)).toMatchObject({action:'start',confirm_restart:true});
 });
 
-it('adds a separate 30-day row only when an actual window is available',async()=>{
+it('shows the monthly change and its actual start date on a separate row',async()=>{
   mock.response.mockImplementation(async()=>reply({...result,performance:{...result.performance,
-    as_of:'2026-02-02',last_30_days:{...period,since:'2026-01-03',gain_ils:0,return:0}}}));
+    as_of:'2026-02-12',this_month:{...period,since:'2026-02-02T22:00:00Z',since_date:'2026-02-03',gain_ils:0,return:0}}}));
   render(signed(<HoldingsPerformance/>));
-  const label=await screen.findByText(words.rolling30);
+  const label=await screen.findByText(words.thisMonth);
+  expect(within(label).getByText('(since 3 Feb 2026)')).toBeTruthy();
   expect([...label.parentElement!.querySelectorAll('dd span')].map(value=>value.textContent)).toEqual(['₪0.00',' (0.00%)']);
-  const labels=[...label.closest('dl')!.querySelectorAll('dt')].map(node=>node.textContent);
-  expect(labels).toEqual([words.accountValue,'Gain/loss since 1 Jan 2026',words.rolling30,words.lastUpdated]);
+  const labels=[...label.closest('dl')!.querySelectorAll('dt')].map(node=>node.textContent?.replace(/\s+/g,' ').trim());
+  expect(labels).toEqual([words.accountValue,'Gain/loss since 1 Jan 2026','This month (since 3 Feb 2026)',words.lastUpdated]);
 });
 
 it('shows the shekel gain without empty parentheses when the percentage is unavailable',async()=>{

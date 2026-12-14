@@ -9,7 +9,7 @@ import words from "../content/performance.json";
 import styles from "./holdings-performance.module.css";
 
 type Period = {since:string;gain_ils:number;return:number|null;annualised:number|null;net_flow_ils:number};
-type Summary = {started:boolean;unavailable?:string;as_of?:string;value_ils?:number;overall?:Period;last_30_days?:Period|null;last_trade?:Period|null;
+type Summary = {started:boolean;unavailable?:string;as_of?:string;value_ils?:number;overall?:Period;this_month?:(Period & {since_date:string})|null;last_trade?:Period|null;
   holdings?:{id:string;label:string;value_ils:number;price_date:string|null;overall:Period;last_trade:Period|null}[]};
 type Reply = {performance:Summary;account_hash:string;workspace_revision:number};
 const money=(value:number|undefined)=>value===undefined ? words.unknown : words.money.replace("{value}",fmt.number(value,true));
@@ -49,7 +49,7 @@ export default function HoldingsPerformance({compact=false,accountHash,refreshVe
   },[refreshVersion,reply?.account_hash,busy]);
   const value=reply?.performance;
   const overall = value?.started && !value.unavailable ? value.overall : undefined;
-  const rolling = value?.last_30_days;
+  const month = value?.this_month;
   const lastTrade = value?.last_trade;
   const showLastTradeColumn = value?.holdings?.some(row => row.last_trade != null);
   const gain = (item:Period) => money(item.gain_ils) + (item.return == null ? '' : ` · ${percent(item.return)}`);
@@ -76,8 +76,9 @@ export default function HoldingsPerformance({compact=false,accountHash,refreshVe
         <div className={styles.change}>
           <dt>{words.gainSince.replace('{date}',fmt.date(overall.since))}</dt><dd>{summaryGain(overall)}</dd>
         </div>
-        {rolling && <div className={styles.change}>
-          <dt>{words.rolling30}</dt><dd>{summaryGain(rolling)}</dd>
+        {month && <div className={styles.change}>
+          <dt>{words.thisMonth} <small>({words.monthSince.replace('{date}',fmt.date(month.since_date))})</small></dt>
+          <dd>{summaryGain(month)}</dd>
         </div>}
         {value?.as_of && <div className={styles.updated}>
           <dt>{words.lastUpdated}</dt><dd>{fmt.date(value.as_of)}</dd>
@@ -92,7 +93,7 @@ export default function HoldingsPerformance({compact=false,accountHash,refreshVe
     </>)}
     {compact ? <Link href="/rebalance-holdings/#my-performance">{words.details}</Link> : <>
       <details><summary>{words.howItWorks}</summary>
-        <p>{words.intro}</p><p>{words.method}</p><p>{words.rollingHelp}</p><p>{words.prices}</p><p>{words.trades}</p>
+        <p>{words.intro}</p><p>{words.method}</p><p>{words.monthHelp}</p><p>{words.prices}</p><p>{words.trades}</p>
         {overall && <dl className={styles.summary}>
           {overall.annualised != null && <div><dt>{words.annualised}</dt><dd>{percent(overall.annualised)}</dd></div>}
           {lastTrade && <div><dt>{words.lastTrade}: {fmt.date(lastTrade.since)}</dt><dd>{gain(lastTrade)}</dd></div>}

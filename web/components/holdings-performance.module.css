@@ -25,6 +25,7 @@
 .accountValue dt { color: var(--muted, #586579); font-size: .9rem; }
 .accountValue dd { font-size: clamp(1.55rem, 5vw, 2rem); font-weight: 700; line-height: 1.15; }
 .change, .updated { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .45rem; }
+.change dt small { color: var(--muted, #586579); font-size: .8rem; }
 .change dd { font-weight: 600; }
 .change dd::before { content: "·"; margin-inline-end: .45rem; color: var(--muted, #586579); }
 .updated { color: var(--muted, #586579); font-size: .8rem; }

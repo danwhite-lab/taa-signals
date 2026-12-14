@@ -90,19 +90,21 @@ def test_invalid_tracking_and_stale_workspace_revision_are_not_saved(book,monkey
     assert post(remote,'start').status_code==409 and writes==[]
 
 
-def test_saved_rolling_history_survives_refresh_and_get_does_not_write(book, monkeypatch):
+def test_monthly_amount_resets_and_persists_without_get_writing(book, monkeypatch):
     remote, writes = book
-    assert post(remote, 'start').json()['performance']['last_30_days'] is None
-    monkeypatch.setattr(page.market, 'utc_now', lambda: '2026-01-02T00:00:00+00:00')
-    assert post(remote, 'refresh').status_code == 200
-    monkeypatch.setattr(page.market, 'utc_now', lambda: '2026-01-15T00:00:00+00:00')
+    started = post(remote, 'start').json()['performance']
+    assert started['this_month']['since_date'] == '2026-01-01'
+    monkeypatch.setattr(page.market, 'utc_now', lambda: '2026-02-03T00:00:00+00:00')
+    assert post(remote, 'refresh').json()['performance']['this_month']['since_date'] == '2026-02-03'
+    monkeypatch.setattr(page.market, 'utc_now', lambda: '2026-02-15T00:00:00+00:00')
     assert post(remote, 'flow', amount_ils='200').status_code == 200
-    monkeypatch.setattr(page.market, 'utc_now', lambda: '2026-02-01T00:00:00+00:00')
+    monkeypatch.setattr(page.market, 'utc_now', lambda: '2026-02-25T00:00:00+00:00')
     result = post(remote, 'refresh')
     assert result.status_code == 200, result.text
-    rolling = result.json()['performance']['last_30_days']
-    assert rolling['since'].startswith('2026-01-02')
-    assert rolling['gain_ils'] == rolling['return'] == 0
-    assert rolling['net_flow_ils'] == 200
-    assert client.get('/api/holdings-performance', headers=HEADERS).json()['performance']['last_30_days'] == rolling
+    month = result.json()['performance']['this_month']
+    assert month['since_date'] == '2026-02-03'
+    assert month['gain_ils'] == month['return'] == 0
+    assert month['net_flow_ils'] == 200
+    assert result.json()['performance']['overall']['since'].startswith('2026-01-01')
+    assert client.get('/api/holdings-performance', headers=HEADERS).json()['performance']['this_month'] == month
     assert len(writes) == 4
