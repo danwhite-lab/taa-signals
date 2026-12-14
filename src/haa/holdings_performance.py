@@ -126,8 +126,19 @@ def validate(tracker):
         prev_day, prev_index = day, index
     if 'month_start' in tracker:
         point = tracker['month_start']
-        if not isinstance(point, dict) or set(point) != {'at', 'total', 'event_index'}:
+        if not isinstance(point, dict) or set(point) - {'holdings'} != {'at', 'total', 'event_index'}:
             raise ValueError('invalid_tracking')
+        if 'holdings' in point:
+            holdings = point['holdings']
+            if not isinstance(holdings, dict) or len(holdings) > 200:
+                raise ValueError('invalid_tracking')
+            values = []
+            for key, row in holdings.items():
+                if not isinstance(key, str) or not isinstance(row, dict) or set(row) != {'value'}:
+                    raise ValueError('invalid_tracking')
+                values.append(amount(row['value']))
+            if any(value < 0 for value in values) or sum(values) > amount(point['total']):
+                raise ValueError('invalid_tracking')
         at, index = instant(point['at']), point['event_index']
         if (not baseline_at <= at <= latest_at or type(index) is not int or not 0 <= index <= len(events)
                 or amount(point['total']) < 0
@@ -167,20 +178,25 @@ def first_month_point(tracker, latest):
     month = account_day(latest['at']).replace(day=1)
     candidates = (tracker.get('month_start'), tracker['baseline'], tracker['last_trade'],
                   *tracker.get('daily', []), tracker['latest'], latest)
-    return min((p for p in candidates if p is not None and account_day(p['at']).replace(day=1) == month),
-               key=checkpoint_order)
+    point = min((p for p in candidates if p is not None and account_day(p['at']).replace(day=1) == month),
+                key=checkpoint_order)
+    if 'holdings' in point:
+        return point
+    # Legacy checkpoints stored only the total. Use position values only
+    # if a full snapshot of that same valuation is still available.
+    return next((p for p in candidates if p is not None and 'holdings' in p
+                 and checkpoint_order(p) == checkpoint_order(point)
+                 and amount(p['total']) == amount(point['total'])), point)
 
 
 def remember_month_start(tracker, latest):
     # The daily buffer replaces same-day checkpoints. Keep this month's first
     # actual valuation separately so a second refresh cannot move the start.
     point = first_month_point(tracker, latest)
-    tracker['month_start'] = {key: point[key] for key in ('at', 'total', 'event_index')}
-
-
-def month_period(tracker):
-    point = first_month_point(tracker, tracker['latest'])
-    return {**period(tracker, point), 'since_date': account_day(point['at']).isoformat()}
+    saved = {key: point[key] for key in ('at', 'total', 'event_index')}
+    if 'holdings' in point:
+        saved['holdings'] = {key: {'value': row['value']} for key, row in point['holdings'].items()}
+    tracker['month_start'] = saved
 
 
 def update(tracker, point):
@@ -276,16 +292,20 @@ def summary(account):
         if reason:
             return {'started': True, 'unavailable': reason}
         baseline, latest, last = tracker['baseline'], tracker['latest'], tracker['last_trade']
+        month = first_month_point(tracker, latest)
+        month_total = {**period(tracker, month), 'since_date': account_day(month['at']).isoformat()}
         keys = set(baseline['holdings']) | set(latest['holdings'])
         if last:
             keys |= set(last['holdings'])
         return {'started': True, 'as_of': latest['at'], 'value_ils': float(amount(latest['total'])),
-                'overall': period(tracker, baseline), 'this_month': month_period(tracker),
+                'overall': period(tracker, baseline), 'this_month': month_total,
                 'last_trade': period(tracker, last) if last else None,
                 'holdings': [{'id': key, 'label': (latest['holdings'].get(key) or baseline['holdings'].get(key) or last['holdings'][key])['label'],
                     'value_ils': float(amount(latest['holdings'].get(key, {}).get('value', 0))),
                     'price_date': latest['holdings'].get(key, {}).get('price_date'),
-                    'overall': period(tracker, baseline, key), 'last_trade': period(tracker, last, key) if last else None}
+                    'overall': period(tracker, baseline, key),
+                    'this_month': period(tracker, month, key) if 'holdings' in month else None,
+                    'last_trade': period(tracker, last, key) if last else None}
                     for key in sorted(keys)]}
     except Exception:
         return {'started': True, 'unavailable': 'invalid_tracking'}

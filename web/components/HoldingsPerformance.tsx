@@ -10,7 +10,7 @@ import styles from "./holdings-performance.module.css";
 
 type Period = {since:string;gain_ils:number;return:number|null;annualised:number|null;net_flow_ils:number};
 type Summary = {started:boolean;unavailable?:string;as_of?:string;value_ils?:number;overall?:Period;this_month?:(Period & {since_date:string})|null;last_trade?:Period|null;
-  holdings?:{id:string;label:string;value_ils:number;price_date:string|null;overall:Period;last_trade:Period|null}[]};
+  holdings?:{id:string;label:string;value_ils:number;price_date:string|null;overall:Period;this_month?:Period|null;last_trade:Period|null}[]};
 type Reply = {performance:Summary;account_hash:string;workspace_revision:number};
 const money=(value:number|undefined)=>value===undefined ? words.unknown : words.money.replace("{value}",fmt.number(value,true));
 const percent=(value:number|null|undefined)=>value==null ? words.unknown : fmt.percent(value);
@@ -91,9 +91,9 @@ export default function HoldingsPerformance({compact=false,accountHash,refreshVe
         </div>}
       </dl>
       <div className={styles.tableScroll}><table className={styles.table} aria-label={words.table}>
-        <thead><tr><th>{words.holding}</th><th>{words.value}</th><th>{words.overall}</th>{showLastTradeColumn && <th>{words.lastTrade}</th>}<th>{words.priceDate}</th></tr></thead>
+        <thead><tr><th>{words.holding}</th><th>{words.value}</th><th>{words.overall}</th><th>{words.thisMonth}</th>{showLastTradeColumn && <th>{words.lastTrade}</th>}<th>{words.priceDate}</th></tr></thead>
         <tbody>{value?.holdings?.map(row=><tr key={row.id}><td>{row.label}</td><td>{money(row.value_ils)}</td>
-          <td>{gain(row.overall)}</td>{showLastTradeColumn && <td>{row.last_trade ? gain(row.last_trade) : words.unknown}</td>}
+          <td>{gain(row.overall)}</td><td>{month && row.this_month ? gain(row.this_month) : words.unknown}</td>{showLastTradeColumn && <td>{row.last_trade ? gain(row.last_trade) : words.unknown}</td>}
           <td>{row.price_date ? fmt.date(row.price_date) : words.unknown}</td></tr>)}</tbody>
       </table></div>
     </>)}
