@@ -80,18 +80,22 @@ it('groups unchanged previews and preserves other reasons and warnings',async()=
   expect(table.getByText('1 unchanged')).toBeTruthy();
   for(const label of ['Gold · Buy and hold · GLD (USD)',text.securityNumber+' 1147875',text.previewKinds.always_held,text.previewKinds.daily_signals,'Mock data unavailable']) expect(table.getByText(label)).toBeTruthy();
   expect(table.queryByText(/100%/)).toBeNull();
-  expect(details.textContent).toContain('Provisional only');
+  expect(details.textContent).not.toContain('Provisional only');
+  expect(table.getByText(text.provisional)).toBeTruthy();
   expect(details.textContent).toContain(payload.preview_caption);
 });
 it('shows previous and projected tickers only for a changed preview and preserves its actual data date', async () => {
   const holding=(name:string)=>({name,security_number:null,weight_text:null});
   const signals=['CBU0','SXLK'].map((name,index)=>({...payload.signals[0],label:index?'Inflation Compass Standard':'Century Momentum Israel',
     weight_text:'50.00%',holding_display:[holding(name)]}));
-  const result={...payload,signals,previews:signals.map((row,index)=>({...payload.previews[0],label:row.label,
+  const result={...payload,monthly_action:'changed',signals,previews:signals.map((row,index)=>({...payload.previews[0],label:row.label,
     price_as_of:'2026-12-14',change:index?'yes':'no',allocation_display:[holding(index?'SXLE':'CBU0')]}))};
   mock.response.mockImplementation(async()=>json(result));
   render(signedPage()); await screen.findByText(payload.caption);
   const confirmed=within(screen.getByRole('region',{name:text.sleeveSignals}));
+  expect(confirmed.queryByText('Strategy targets · Not actual holdings')).toBeNull();
+  expect(confirmed.queryByText('Monthly action')).toBeNull();
+  expect(confirmed.queryByText(/Action required: review the changed sleeve signals/)).toBeNull();
   expect(confirmed.getByText('CBU0 · 50%')).toBeTruthy();
   expect(confirmed.getByText('SXLK · 50%')).toBeTruthy();
   const preview=within(screen.getByRole('region',{name:text.preview}));
@@ -288,7 +292,7 @@ it('gives table-heavy pages room without changing default or Rules widths',()=>{
 it("shows the exact normal setup message when there is no default", async () => {
   mock.response.mockResolvedValue(json({ ...payload, has_default: false })); render(<Page />);
   await screen.findByText("Use as Today default");
-  expect(screen.queryByText(text.holdNow)).toBeNull(); expect(screen.queryByText(text.monthlyAction)).toBeNull();
+  expect(screen.queryByText(text.holdNow)).toBeNull(); expect(screen.queryByText("Monthly action")).toBeNull();
 });
 
 it("renders unavailable reasons, stale warning and provisional rows without guessing", async () => {
@@ -417,7 +421,7 @@ it("Refresh fetches live and replaces the saved result and original load time", 
   expect(snapshot.result).toEqual(next);
   expect(snapshot.loadedAt).not.toBe("2020-01-01T11:40:00.000Z");
   expect(screen.queryByText(text.refreshSaved,{exact:false})).toBeNull();
-  expect(within(screen.getByText(text.monthlyAction).closest("section")!).getByText(text.loaded.replace("{time}",loadedTodayTime(snapshot.loadedAt)))).toBeTruthy();
+  expect(within(screen.getByRole("region",{name:text.sleeveSignals})).getByText(text.loaded.replace("{time}",loadedTodayTime(snapshot.loadedAt)))).toBeTruthy();
 });
 
 it.each([
@@ -460,7 +464,7 @@ it.each(['unavailable','not_ready'])('shows fresh good sleeves and a specific %s
   expect(screen.getAllByText('Fresh good allocation').length).toBeGreaterThan(0);
   expect(screen.getAllByText(text.actions.unavailable).length).toBeGreaterThan(0);
   expect(screen.queryByText('Do not trade this partial plan')).toBeNull();
-  expect(screen.queryByText(text.actions.changed)).toBeNull();
+  expect(screen.queryByText(/Action required: review the changed sleeve signals/)).toBeNull();
   expect(screen.queryByText(text.refreshFailed)).toBeNull();
   expect(screen.getByText(/Last complete result loaded/)).toBeTruthy();
   expect(localStorage.getItem(key)).toBe(saved);
