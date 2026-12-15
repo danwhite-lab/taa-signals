@@ -26,6 +26,11 @@
 .accountValue dd { font-size: clamp(1.55rem, 5vw, 2rem); font-weight: 700; line-height: 1.15; }
 .change, .updated { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .45rem; }
 .change dt small { color: var(--muted, #586579); font-size: .8rem; }
-.change dd { font-weight: 600; }
+.change dd { font-weight: 500; }
 .change dd::before { content: "·"; margin-inline-end: .45rem; color: var(--muted, #586579); }
 .updated { color: var(--muted, #586579); font-size: .8rem; }
+.table th.numeric, .table td.numeric { text-align: end; font-variant-numeric: tabular-nums; }
+.positive { color: #166043; }
+.negative { color: #963e49; }
+.neutral { color: var(--muted, #565e74); }
+.changePercent { font-weight: 650; }
