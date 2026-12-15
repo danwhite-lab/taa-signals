@@ -35,7 +35,7 @@ it('shows just the three summary metrics before the table and collapses the expl
     'Account value','Gain/loss since 1 Jan 2026','Updated',
   ]);
   expect(summary.textContent).toContain('₪1,600.00');
-  expect([...summaryGain()!.querySelectorAll('dd span')].map(value=>value.textContent)).toEqual(['₪100.00',' (10.00%)']);
+  expect([...summaryGain()!.querySelectorAll('dd span')].map(value=>value.textContent)).toEqual(['+₪100.00','+10.00%']);
   expect(summary.textContent).toContain('1 Mar 2026');
   expect(summary.nextElementSibling?.contains(table)).toBe(true);
   const details=screen.getByText('How it works').closest('details')!;
@@ -52,7 +52,7 @@ it('omits unpopulated trade and annual-return metrics but keeps zero gains',asyn
     overall:zero,last_trade:null,holdings:[{...result.performance.holdings[0],last_trade:null}]}}));
   render(signed(<HoldingsPerformance/>));
   await screen.findByRole('table',{name:words.table});
-  expect([...summaryGain()!.querySelectorAll('dd span')].map(value=>value.textContent)).toEqual(['₪0.00',' (0.00%)']);
+  expect([...summaryGain()!.querySelectorAll('dd span')].map(value=>value.textContent)).toEqual(['₪0.00','0.00%']);
   expect(screen.queryByText(words.lastTrade)).toBeNull();
   expect(screen.queryByText(words.annualised)).toBeNull();
 });
@@ -65,7 +65,7 @@ it('starts only on explicit click and uses the current account hash',async()=>{
   expect(mock.response).toHaveBeenCalledTimes(1);
   fireEvent.click(start);
   await screen.findByText('Gain/loss since 1 Jan 2026');
-  expect([...summaryGain()!.querySelectorAll('dd span')].map(value=>value.textContent)).toEqual(['₪100.00',' (10.00%)']);
+  expect([...summaryGain()!.querySelectorAll('dd span')].map(value=>value.textContent)).toEqual(['+₪100.00','+10.00%']);
   expect(JSON.parse(mock.response.mock.calls[1][1].body)).toMatchObject({account_hash:'current',action:'start'});
   expect(screen.getByRole('table',{name:words.table}).textContent).toContain('Example fund');
   expect(screen.getByText('27 Feb 2026')).toBeTruthy();
@@ -132,7 +132,7 @@ it('shows the monthly change and its actual start date on a separate row',async(
   render(signed(<HoldingsPerformance/>));
   const date=await screen.findByText('(since 3 Feb 2026)');
   const label=date.closest('dt')!;
-  expect([...label.parentElement!.querySelectorAll('dd span')].map(value=>value.textContent)).toEqual(['₪0.00',' (0.00%)']);
+  expect([...label.parentElement!.querySelectorAll('dd span')].map(value=>value.textContent)).toEqual(['₪0.00','0.00%']);
   const labels=[...label.closest('dl')!.querySelectorAll('dt')].map(node=>node.textContent?.replace(/\s+/g,' ').trim());
   expect(labels).toEqual([words.accountValue,'Gain/loss since 1 Jan 2026','This month (since 3 Feb 2026)',words.lastUpdated]);
 });
@@ -142,7 +142,7 @@ it('shows the shekel gain without empty parentheses when the percentage is unava
     overall:{...period,return:null}}}));
   render(signed(<HoldingsPerformance/>));
   await screen.findByRole('table',{name:words.table});
-  expect(summaryGain()!.querySelector('dd')!.textContent).toBe('₪100.00');
+  expect(summaryGain()!.querySelector('dd')!.textContent).toBe('+₪100.00');
 });
 
 it('hides last month’s result until a current-month valuation has been saved',async()=>{
@@ -168,6 +168,6 @@ it('shows each holding’s month gain beside its since-tracking amount, or a das
   const i=headers.indexOf(words.thisMonth);
   expect(i).toBe(headers.indexOf(words.overall)+1);
   const [fund,missing]=within(table).getAllByRole('row').slice(1);
-  expect(within(fund).getAllByRole('cell')[i].textContent).toMatch(/15\.00 · -1\.50%/);
+  expect(within(fund).getAllByRole('cell')[i].textContent).toBe('−₪15.00 · −1.50%');
   expect(within(missing).getAllByRole('cell')[i].textContent).toBe(words.unknown);
 });
