@@ -90,7 +90,7 @@ function TargetBar({signals, metadata}: {signals:Signal[]; metadata?:Metadata}) 
   if (total < 99.949 || total > 100.051) return null;
   return <div className={styles.target}>
     <div className={styles.targetBar} aria-hidden="true">{parts.map(({weight},index)=><span key={index} style={{flexGrow:weight}} />)}</div>
-    <ul className={styles.targetLegend}>{parts.map(({name,weight},index)=>
+    <ul className={styles.targetLegend} aria-label={text.strategyTargets}>{parts.map(({name,weight},index)=>
       <li key={index}><span aria-hidden="true" />{name} · {fmt.number(weight)}%</li>)}</ul>
   </div>;
 }
@@ -177,7 +177,7 @@ function TodayView({ userId, portfolio, scopeReady, metadataBusy, refreshVersion
   const quietRows = unchanged.length;
   const onlyExecutionPending=value && value.issues.length===0 && value.signals.some(signalAwaitingPrice)
     && value.signals.every(row=>!row.error_code && (row.status_code==="ok" || signalAwaitingPrice(row)));
-  const actionMessage=onlyExecutionPending ? text.executionPlanPending : text.actions[currentComplete && value ? value.monthly_action : "unavailable"];
+  const actionMessage=onlyExecutionPending ? text.executionPlanPending : text.actions.unavailable;
   return <main className="today-page"><h1>{text.title}</h1>
     <button className="btn btn-primary" disabled={busy || metadataBusy} onClick={mainRefresh}>{text.refresh}</button>
     {(busy || (!value && metadataBusy)) && <p role="status">{text.loading}</p>}{scopeError && <p role="alert">{scopeError}</p>}{error && <p role="alert">{error}</p>}
@@ -189,10 +189,9 @@ function TodayView({ userId, portfolio, scopeReady, metadataBusy, refreshVersion
       <div className={styles.signalGrid}>
         <section className={styles.signalPanel} aria-label={text.sleeveSignals}>
           <h2>{currentComplete && !value.stale ? text.holdThisMonth : text.sleeveSignals}</h2>
-          <p className={styles.secondary}>{text.strategyTargets}</p>
           <div className={styles.monthlyStatus}>
-            <h3>{text.monthlyAction}</h3>
-            <p className={`today-action today-action-${currentComplete ? value.monthly_action : "unavailable"}`}>{actionMessage}</p>
+            {!currentComplete ? <p className="today-action">{actionMessage}</p> :
+              value.monthly_action === "unchanged" && <p className="today-action today-action-unchanged">{text.actions.unchanged}</p>}
             {value.latest_caption && <p>{fmt.text(value.latest_caption)}</p>}
             {loadedAt && <p>{(currentComplete ? text.loaded : text.lastCompleteLoaded).replace("{time}", loadedTodayTime(loadedAt))}{loadedBeforeToday(loadedAt) && ` ${text.refreshSaved}`}</p>}
             {value.stale && <p className="signal-warning">{text.staleWarning}</p>}
@@ -222,7 +221,6 @@ function TodayView({ userId, portfolio, scopeReady, metadataBusy, refreshVersion
         <section className={styles.signalPanel} aria-label={text.preview}>
           <details ref={previewPanel} className={styles.previewPanel} onToggle={event=>{if(event.currentTarget.open)void preview();}}>
             <summary><span>{text.preview}</span><span className={styles.previewBadge}>{text.provisional}</span></summary>
-            <div className="signal-warning"><Markdown>{text.previewWarning}</Markdown></div>
             <button className="btn btn-secondary" aria-label={text.refreshPreview} disabled={previewBusy || !scopeReady} onClick={() => void beforeRefresh().then(ok=>{if(ok)void preview(true);}).catch(failure=>setPreviewError(failureReason(failure)))}>{text.refresh}</button>
             {previewTime && <p className={styles.secondary}>{text.loaded.replace("{time}",loadedTodayTime(previewTime))}</p>}
             {previewError && <p role="alert">{previewError}</p>}
