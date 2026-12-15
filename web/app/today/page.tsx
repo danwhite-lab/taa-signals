@@ -13,7 +13,7 @@ import { activePortfolio, activateDeviceUser, syncPortfolio, scopeEvent, readDev
 import StrategyHealth from "../../components/StrategyHealth";
 import HoldingsPerformance from "../../components/HoldingsPerformance";
 import HistorySources, { type HistorySleeve } from "./history-sources";
-import { fundName, modelCaption } from "../../lib/picker-display";
+import { fundName, loadPickerMetadata, modelCaption, type Metadata } from "../../lib/picker-display";
 import styles from "./today.module.css";
 
 type Allocation = { name: string; security_number: string | null; weight_text: string | null };
@@ -55,14 +55,57 @@ function incompleteReason(next: Today) {
       && !(next.action_notice==="cannot_price" && next.signals.some(signalAwaitingPrice))) notices.push(text.actionNotices[next.action_notice]);
   return notices.join(" ") || text.incompleteResult;
 }
-const names = (parts: Allocation[] | undefined) => parts?.map((part, i) => <div key={i}>{part.security_number ? fundName(`TASE:${part.security_number}`, part.name) : part.name}{part.weight_text && ` ${part.weight_text}`}</div>);
-const numbers = (parts: Allocation[] | undefined) => parts?.length ? parts.map((part, i) => <div key={i}>{part.security_number ?? text.noSecurityNumber}</div>) : text.noSecurityNumber;
+const fullFundName = (part: Allocation) =>
+  part.security_number ? fundName(`TASE:${part.security_number}`, part.name) : part.name;
+const fundInfo = (part: Allocation, metadata?: Metadata) =>
+  part.security_number ? metadata?.funds[`TASE:${part.security_number}`] : undefined;
+const shortFundName = (part: Allocation, metadata?: Metadata) => fundInfo(part, metadata)?.ticker || fullFundName(part);
+const shortSleeveName = (label: string | null, display?: string) => display ?? sleeveName(label).split(" · ")[0];
+const allocationLabel = (parts: Allocation[] | undefined, metadata?: Metadata) =>
+  parts?.map(part => [shortFundName(part, metadata), part.weight_text].filter(Boolean).join(" ")).join(" + ");
+
+function FundDetails({parts, metadata}: {parts: Allocation[]; metadata?: Metadata}) {
+  return <ul className={styles.fundDetails}>{parts.map((part, index) => {
+    const info = fundInfo(part, metadata);
+    return <li key={index}>{info?.full_name || part.name}{part.weight_text && ` · ${part.weight_text}`}
+      {part.security_number && <small className={styles.secondary}>{text.securityNumber} {part.security_number}</small>}
+    </li>;
+  })}</ul>;
+}
+
+function TargetBar({signals, metadata}: {signals:Signal[]; metadata?:Metadata}) {
+  // Current display weights are rounded. Show the combined bar only for full,
+  // single-fund sleeves so it never suggests invented split-fund weights.
+  const totals = new Map<string, {name:string;weight:number}>();
+  for (const row of signals) {
+    const [part] = row.holding_display;
+    if (row.holding_display.length !== 1 || !part || part.weight_text || !row.weight_text?.endsWith("%")) return null;
+    const weight = Number(row.weight_text.slice(0,-1));
+    if (!Number.isFinite(weight) || weight <= 0) return null;
+    const key = part.security_number ? `TASE:${part.security_number}` : part.name;
+    totals.set(key,{name:shortFundName(part,metadata),weight:(totals.get(key)?.weight ?? 0)+weight});
+  }
+  const parts = [...totals.values()];
+  const total = parts.reduce((sum, part)=>sum+part.weight,0);
+  if (total < 99.949 || total > 100.051) return null;
+  return <div className={styles.target}>
+    <div className={styles.targetBar} aria-hidden="true">{parts.map(({weight},index)=><span key={index} style={{flexGrow:weight}} />)}</div>
+    <ul className={styles.targetLegend}>{parts.map(({name,weight},index)=>
+      <li key={index}><span aria-hidden="true" />{name} · {fmt.number(weight)}%</li>)}</ul>
+  </div>;
+}
 
 function TodayView({ userId, portfolio, scopeReady, metadataBusy, refreshVersion, mainRefresh, scopeError, beforeRefresh }: {
   userId: string | null; portfolio: string | null; scopeReady: boolean; metadataBusy: boolean;
   refreshVersion: number; mainRefresh: () => void; scopeError: string; beforeRefresh: () => Promise<boolean>;
 }) {
   const savedScope: ResultScope | undefined = userId && portfolio ? {userId,portfolio} : undefined;
+  const [metadata,setMetadata] = useState<Metadata>();
+  useEffect(() => {
+    let active=true;
+    void loadPickerMetadata().then(result=>{if(active)setMetadata(result);}).catch(()=>{});
+    return ()=>{active=false;};
+  }, []);
   const [saved] = useState(() => readSavedToday<Today>(userId));
   const [value, setValue] = useState<Today | null>(saved?.result ?? null);
   const [loadedAt, setLoadedAt] = useState<string | null>(saved?.loadedAt ?? null);
@@ -127,11 +170,15 @@ function TodayView({ userId, portfolio, scopeReady, metadataBusy, refreshVersion
   useEffect(() => { if (scopeReady && previewPanel.current?.open && !previewLoaded) void preview(); }, [scopeReady]);
   const shownPreview=previewValue ?? value;
   const currentComplete=completeToday(value);
+  const previewRows = shownPreview?.previews ?? [];
+  const isQuiet = (row: Preview) => row.change === "no" && !!row.price_as_of &&
+    !!row.allocation_display?.length && !row.error_code && !row.reason && !row.kind;
+  const unchanged = previewRows.filter(isQuiet);
+  const quietRows = unchanged.length;
   const onlyExecutionPending=value && value.issues.length===0 && value.signals.some(signalAwaitingPrice)
     && value.signals.every(row=>!row.error_code && (row.status_code==="ok" || signalAwaitingPrice(row)));
   const actionMessage=onlyExecutionPending ? text.executionPlanPending : text.actions[currentComplete && value ? value.monthly_action : "unavailable"];
   return <main className="today-page"><h1>{text.title}</h1>
-    <HoldingsPerformance compact refreshVersion={refreshVersion}/>
     <button className="btn btn-primary" disabled={busy || metadataBusy} onClick={mainRefresh}>{text.refresh}</button>
     {(busy || (!value && metadataBusy)) && <p role="status">{text.loading}</p>}{scopeError && <p role="alert">{scopeError}</p>}{error && <p role="alert">{error}</p>}
     {value && (!value.has_default ? <div className="signal-info"><Markdown>{text.setup}</Markdown></div> : <>
@@ -139,18 +186,76 @@ function TodayView({ userId, portfolio, scopeReady, metadataBusy, refreshVersion
       {value.issues.map((key, i) => <p role="alert" key={i}>{issue(key)}</p>)}
       {!currentComplete && <p role={value.signals.some(row=>row.status_code==="unavailable" || row.error_code) ? "alert" : "status"}>{incompleteReason(value)}</p>}
       {!currentComplete && <p role="status">{text.partialResult}</p>}
-      <section><h2>{text.monthlyAction}</h2><p className={`today-action today-action-${currentComplete ? value.monthly_action : "unavailable"}`}>{actionMessage}</p>
-        {value.latest_caption && <p>{fmt.text(value.latest_caption)}</p>}
-        {loadedAt && <p>{(currentComplete ? text.loaded : text.lastCompleteLoaded).replace("{time}", loadedTodayTime(loadedAt))}{loadedBeforeToday(loadedAt) && ` ${text.refreshSaved}`}</p>}{value.stale && <p className="signal-warning">{text.staleWarning}</p>}</section>
-      <section><h2>{text.sleeveSignals}</h2><div className="signal-table-scroll today-sleeve-table"><table aria-label={text.sleeveSignals}>
-        <thead><tr><th>{text.sleeve}</th><th>{text.weight}</th><th>{text.holding}</th><th>{text.securityNumber}</th><th>{text.status}</th></tr></thead>
-        <tbody>{value.signals.map((row, i) => <tr key={i}><td title={row.label ?? undefined}>{row.display_name ?? sleeveName(row.label)}</td><td>{row.weight_text ?? text.dash}</td>
-          <td>{row.holding_display?.length ? names(row.holding_display) : text.unavailable}</td>
-          <td>{numbers(row.holding_display)}</td>
-          <td>{signalAwaitingPrice(row) ? text.executionPending : row.status_code === "ok" ? null : <>{row.status_code === "check_data" ? text.checkData : row.status_code === "not_ready" ? text.notReady : text.unavailable}<small className={styles.secondary}>{issue(row.error_code) ?? row.status}</small></>}{row.regime && <small className={styles.secondary}>{row.regime}</small>}
-            {row.signal_details && <details><summary>{text.signalInputs}</summary><dl>
-              {Object.entries(row.signal_details).map(([label, detail]) => <div key={label}><dt>{label}</dt><dd>{detail}</dd></div>)}
-            </dl></details>}</td></tr>)}</tbody></table></div></section>
+      <div className={styles.signalGrid}>
+        <section className={styles.signalPanel} aria-label={text.sleeveSignals}>
+          <h2>{currentComplete && !value.stale ? text.holdThisMonth : text.sleeveSignals}</h2>
+          <p className={styles.secondary}>{text.strategyTargets}</p>
+          <div className={styles.monthlyStatus}>
+            <h3>{text.monthlyAction}</h3>
+            <p className={`today-action today-action-${currentComplete ? value.monthly_action : "unavailable"}`}>{actionMessage}</p>
+            {value.latest_caption && <p>{fmt.text(value.latest_caption)}</p>}
+            {loadedAt && <p>{(currentComplete ? text.loaded : text.lastCompleteLoaded).replace("{time}", loadedTodayTime(loadedAt))}{loadedBeforeToday(loadedAt) && ` ${text.refreshSaved}`}</p>}
+            {value.stale && <p className="signal-warning">{text.staleWarning}</p>}
+          </div>
+          {currentComplete && !value.stale && <TargetBar signals={value.signals} metadata={metadata}/>}
+          <ul className={styles.signalList}>{value.signals.map((row, i) => {
+            const display = row.display_name ?? sleeveName(row.label);
+            const hasFunds = !!row.holding_display?.length;
+            return <li key={i} className={styles.signalRow}>
+              <div className={styles.signalHeading}><h3>{shortSleeveName(row.label,row.display_name)}</h3><span>{row.weight_text ?? text.dash}</span></div>
+              <strong className={styles.ticker}>{allocationLabel(row.holding_display,metadata) || text.unavailable}</strong>
+              {signalAwaitingPrice(row) ? <p className="signal-warning">{text.executionPending}</p> :
+                row.status_code !== "ok" && <p>{row.status_code === "check_data" ? text.checkData : row.status_code === "not_ready" ? text.notReady : text.unavailable}
+                  {(row.error_code || row.status) && <small className={styles.secondary}>{issue(row.error_code) ?? row.status}</small>}</p>}
+              {row.regime && <small className={styles.secondary}>{row.regime}</small>}
+              {(hasFunds || row.signal_details || display !== shortSleeveName(row.label,row.display_name)) && <details>
+                <summary>{text.details}</summary>
+                {display !== shortSleeveName(row.label,row.display_name) && <p>{display}</p>}
+                {hasFunds && <FundDetails parts={row.holding_display} metadata={metadata}/>}
+                {row.signal_details && <><strong>{text.signalInputs}</strong><dl>
+                  {Object.entries(row.signal_details).map(([label, detail]) => <div key={label}><dt>{label}</dt><dd>{detail}</dd></div>)}
+                </dl></>}
+              </details>}
+            </li>;
+          })}</ul>
+        </section>
+        <section className={styles.signalPanel} aria-label={text.preview}>
+          <details ref={previewPanel} className={styles.previewPanel} onToggle={event=>{if(event.currentTarget.open)void preview();}}>
+            <summary><span>{text.preview}</span><span className={styles.previewBadge}>{text.provisional}</span></summary>
+            <div className="signal-warning"><Markdown>{text.previewWarning}</Markdown></div>
+            <button className="btn btn-secondary" aria-label={text.refreshPreview} disabled={previewBusy || !scopeReady} onClick={() => void beforeRefresh().then(ok=>{if(ok)void preview(true);}).catch(failure=>setPreviewError(failureReason(failure)))}>{text.refresh}</button>
+            {previewTime && <p className={styles.secondary}>{text.loaded.replace("{time}",loadedTodayTime(previewTime))}</p>}
+            {previewError && <p role="alert">{previewError}</p>}
+            {previewBusy && <p role="status">{text.previewLoading}</p>}
+            <ul className={styles.signalList}>{previewRows.map((row, i) => {
+              if(isQuiet(row)) return null;
+              const current = currentComplete && !value.stale && row.label !== null && value.signals[i]?.label === row.label ? value.signals[i] : undefined;
+              const prior = allocationLabel(current?.holding_display,metadata);
+              const projected = allocationLabel(row.allocation_display,metadata);
+              const hasFunds=!!row.allocation_display?.length;
+              return <li key={i} className={styles.signalRow}>
+                <div className={styles.signalHeading}><h3>{shortSleeveName(row.label,current?.display_name)}</h3>
+                  {row.change === "yes" && <span className={styles.previewBadge}>{prior ? text.possibleChange : text.projectedAllocation}</span>}</div>
+                {projected ? <strong className={styles.ticker}>{row.change === "yes" && prior && prior !== projected && <><span className={styles.secondaryInline}>{prior}</span><span aria-label=" to "> → </span></>}<span>{projected}</span></strong> :
+                  <p>{issue(row.error_code) ?? (row.kind ? text.previewKinds[row.kind] : row.reason) ?? text.unavailable}</p>}
+                {row.price_as_of && <p className={styles.secondary}>{text.priceThrough}: {fmt.date(row.price_as_of)}</p>}
+                {hasFunds && <details><summary>{text.details}</summary><p>{sleeveName(row.label)}</p><FundDetails parts={row.allocation_display!} metadata={metadata}/></details>}
+              </li>;
+            })}</ul>
+            {quietRows > 0 && <details className={styles.unchanged}><summary>{text.unchangedSleeves.replace("{count}",String(quietRows))}</summary>
+              <ul className={styles.signalList}>{unchanged.map((row,i)=><li key={i} className={styles.signalRow}>
+                <h3>{shortSleeveName(row.label)}</h3><p>{allocationLabel(row.allocation_display,metadata)}</p>
+                <p className={styles.secondary}>{text.priceThrough}: {fmt.date(row.price_as_of!)}</p>
+                <details><summary>{text.details}</summary><p>{sleeveName(row.label)}</p><FundDetails parts={row.allocation_display!} metadata={metadata}/></details>
+              </li>)}</ul>
+            </details>}
+            {shownPreview?.preview_caption && <p className={styles.secondary}>{fmt.text(shownPreview.preview_caption)}</p>}
+          </details>
+        </section>
+      </div>
+    </>)}
+    <HoldingsPerformance compact refreshVersion={refreshVersion}/>
+    {value?.has_default && <>
       <section><h2>{text.whatToDo}</h2>{!value.has_holdings ? <p className="signal-warning"><Link href="/rebalance-holdings/">{text.noHoldings}</Link></p> : !currentComplete ? <p>{actionMessage}</p> : <>
         {value.action_notice && <p>{text.actionNotices[value.action_notice]}</p>}
         {value.actions.length > 0 && <div className={`signal-table-scroll ${styles.actions}`}>
@@ -182,20 +287,10 @@ function TodayView({ userId, portfolio, scopeReady, metadataBusy, refreshVersion
         </table></div>
       </section>}
       {value.signals.some(row => /^(Century Momentum|Inflation Compass)/.test(row.label ?? "")) && <StrategyHealth automatic compact savedScope={savedScope} deviceResults deferLoad={!scopeReady} refreshVersion={refreshVersion} beforeRefresh={beforeRefresh} />}
-      <details ref={previewPanel} onToggle={event=>{if(event.currentTarget.open)void preview();}}><summary>{text.preview}</summary>
-        <button className="btn btn-secondary" aria-label={text.refreshPreview} disabled={previewBusy || !scopeReady} onClick={() => void beforeRefresh().then(ok=>{if(ok)void preview(true);}).catch(failure=>setPreviewError(failureReason(failure)))}>{text.refresh}</button>
-        {previewTime && <p>{text.loaded.replace("{time}",loadedTodayTime(previewTime))}</p>}
-        {previewError && <p role="alert">{previewError}</p>}<div className="signal-warning"><Markdown>{text.previewWarning}</Markdown></div>
-        {previewBusy && <p role="status">{text.previewLoading}</p>}
-        <div className="signal-table-scroll today-sleeve-table"><table aria-label={text.preview}><thead><tr><th>{text.sleeve}</th><th>{text.projectedAllocation}</th><th>{text.securityNumber}</th><th>{text.change}</th><th>{text.priceThrough}</th></tr></thead>
-          <tbody>{shownPreview?.previews.map((row, i) => <tr key={i}><td title={row.label ?? undefined}>{sleeveName(row.label)}</td><td>{row.allocation_display?.length ? names(row.allocation_display) : issue(row.error_code) ?? (row.kind ? text.previewKinds[row.kind] : row.reason) ?? text.unavailable}</td>
-            <td>{numbers(row.allocation_display)}</td>
-            <td>{row.change === null ? text.dash : text[row.change]}</td><td>{row.price_as_of ? fmt.date(row.price_as_of) : text.dash}</td></tr>)}</tbody></table></div>
-        {shownPreview?.preview_caption && <p>{fmt.text(shownPreview.preview_caption)}</p>}</details>
       <HistorySources sleeves={value.public_sleeves} />
       {value.warnings.map((warning, i) => <p key={i} className="signal-source-note">{warning}</p>)}
       <footer>{text.footer}</footer>
-    </>)}
+    </>}
   </main>;
 }
 

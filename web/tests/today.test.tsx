@@ -37,40 +37,36 @@ it.each(['This sleeve uses completed months only.','No common current-month pric
   mock.response.mockImplementation(async()=>json(mixed));
   render(signedPage());await screen.findByText(payload.caption);
   const details=screen.getByText(text.preview).closest('details')!;details.open=true;fireEvent(details,new Event('toggle'));
-  const table=within(screen.getByRole('table',{name:text.preview}));
+  const table=within(screen.getByRole('region',{name:text.preview}));
   await table.findByText(text.previewKinds.no_preview);
-  expect(table.getByText('Fake holding')).toBeTruthy();
+  expect(table.getAllByText('Fake holding').length).toBeGreaterThan(0);
   await waitFor(()=>expect(Object.keys(localStorage).some(key=>key.endsWith(':preview'))).toBe(true));
   expect(screen.queryByText(text.refreshFailed)).toBeNull();
   expect(completePreview({...mixed,previews:[mixed.previews[0],{...mixed.previews[1],error_code:'failed'}]})).toBe(false);
 });
 
-it('renders the five clear signal columns, short names, separate security numbers, regime and statuses',async()=>{
+it('shows ticker-first signals with fund details and live status visible separately',async()=>{
   mock.response.mockResolvedValue(json({...payload,signals:[
     {...payload.signals[0],label:'A-RVol Shifter V3 Cash-Only',regime:'risk-on',holding_display:[{name:'Mock MTF fund',security_number:'5140850',weight_text:null}]},
     {...payload.signals[0],label:'Buy and Hold Gold GLD',status_code:'check_data'},
-    {...payload.signals[0],label:'Inflation Compass Standard',status_code:'unavailable',status:'Mock missing prices',holding_display:[],regime:null,amounts:[]},
+    {...payload.signals[0],label:'Inflation Compass Standard',status_code:'unavailable',status:'Mock missing prices',holding_display:[],regime:null},
     {...payload.signals[0],label:'Unmapped full strategy name',holding_display:[{name:'SPMO',security_number:null,weight_text:'60%'},{name:'IEF',security_number:null,weight_text:'40%'}]},
   ]}));
   render(<Page/>);await screen.findByText(payload.caption);
-  const table=within(screen.getByRole('table',{name:text.sleeveSignals}));
-  expect(table.getAllByRole('columnheader').map(h=>h.textContent)).toEqual(['Sleeve','Weight','Holding','Security No.','Status']);
-  for(const label of ['A-RVol Shifter · V3 Cash-Only · Documented interpretation · Daily timing','Gold · Buy and hold · GLD (USD)','Inflation Compass · Standard · Original','Unmapped full strategy name','Mock MTF fund','5140850','risk-on','Check data','Unavailable','Mock missing prices','SPMO 60%','IEF 40%'])
-    expect(table.getAllByText(label).length).toBeGreaterThan(0);
-  expect(table.getByText('risk-on').tagName).toBe('SMALL');
-  const cells=within(table.getAllByRole('row')[1]).getAllByRole('cell');
-  expect(cells[2].textContent).toBe('Mock MTF fund');
-  expect(cells[3].textContent).toBe('5140850');
-  expect(cells[4].textContent).toBe('risk-on');
-  expect(table.queryByText('OK')).toBeNull();
-  expect(within(table.getAllByRole('row')[3]).getAllByRole('cell')[4].textContent).toBe('UnavailableMock missing prices');
-  expect(table.queryByText(/100%/)).toBeNull();
-  expect(table.queryByText(/Fake holding:/)).toBeNull();
-  expect(table.getAllByText('-').length).toBeGreaterThan(0);
+  const card=within(screen.getByRole('region',{name:text.sleeveSignals}));
+  expect(card.queryByRole('table')).toBeNull();
+  const first=within(card.getByRole('heading',{name:'A-RVol Shifter'}).closest('li')!);
+  expect(first.getByRole('group')).toHaveProperty('open',false);
+  expect(first.getByText(text.securityNumber+' 5140850')).toBeTruthy();
+  expect(first.getByText('risk-on')).toBeTruthy();
+  expect(card.getByText('Check data')).toBeTruthy();
+  expect(card.getByText('Mock missing prices')).toBeTruthy();
+  expect(card.getAllByText('SPMO 60% + IEF 40%')).toHaveLength(1);
+  expect(card.queryByText('OK')).toBeNull();
   expect(screen.queryByText(text.timing)).toBeNull();
 });
 
-it('renders five preview columns, structured names and fixed labels while preserving other reasons and warnings',async()=>{
+it('groups unchanged previews and preserves other reasons and warnings',async()=>{
   mock.response.mockResolvedValue(json({...payload,previews:[
     {...payload.previews[0],label:'Buy and Hold Gold GLD',allocation_display:[{name:'Mock local gold',security_number:'1147875',weight_text:null}]},
     {...payload.previews[0],allocation_display:[],kind:'always_held'},
@@ -79,13 +75,35 @@ it('renders five preview columns, structured names and fixed labels while preser
   ]}));
   render(<Page/>);await screen.findByText(payload.caption);
   const details=screen.getByText(text.preview).closest('details')!;details.open=true;
-  const table=within(screen.getByRole('table',{name:text.preview}));
-  expect(table.getAllByRole('columnheader').map(h=>h.textContent)).toEqual(['Sleeve','Projected allocation','Security No.','Change vs current','Price data through']);
-  for(const label of ['Gold · Buy and hold · GLD (USD)','Mock local gold','1147875',text.previewKinds.always_held,text.previewKinds.daily_signals,'Mock data unavailable']) expect(table.getByText(label)).toBeTruthy();
+  const table=within(screen.getByRole('region',{name:text.preview}));
+  expect(table.queryByRole('table')).toBeNull();
+  expect(table.getByText('1 unchanged')).toBeTruthy();
+  for(const label of ['Gold · Buy and hold · GLD (USD)',text.securityNumber+' 1147875',text.previewKinds.always_held,text.previewKinds.daily_signals,'Mock data unavailable']) expect(table.getByText(label)).toBeTruthy();
   expect(table.queryByText(/100%/)).toBeNull();
   expect(details.textContent).toContain('Provisional only');
   expect(details.textContent).toContain(payload.preview_caption);
 });
+it('shows previous and projected tickers only for a changed preview and preserves its actual data date', async () => {
+  const holding=(name:string)=>({name,security_number:null,weight_text:null});
+  const signals=['CBU0','SXLK'].map((name,index)=>({...payload.signals[0],label:index?'Inflation Compass Standard':'Century Momentum Israel',
+    weight_text:'50.00%',holding_display:[holding(name)]}));
+  const result={...payload,signals,previews:signals.map((row,index)=>({...payload.previews[0],label:row.label,
+    price_as_of:'2026-12-14',change:index?'yes':'no',allocation_display:[holding(index?'SXLE':'CBU0')]}))};
+  mock.response.mockImplementation(async()=>json(result));
+  render(signedPage()); await screen.findByText(payload.caption);
+  const confirmed=within(screen.getByRole('region',{name:text.sleeveSignals}));
+  expect(confirmed.getByText('CBU0 · 50%')).toBeTruthy();
+  expect(confirmed.getByText('SXLK · 50%')).toBeTruthy();
+  const preview=within(screen.getByRole('region',{name:text.preview}));
+  const details=preview.getByText(text.preview).closest('details')!;
+  details.open=true;fireEvent(details,new Event('toggle'));
+  expect((await preview.findAllByText('SXLE')).some(node=>node.closest('strong') && !node.closest('details:not([open])'))).toBe(true);
+  expect(preview.getByText('SXLK')).toBeTruthy();
+  expect(preview.getByText(text.possibleChange)).toBeTruthy();
+  expect(preview.getByText('1 unchanged').closest('details')).toHaveProperty('open',false);
+  expect(preview.getAllByText(text.priceThrough+': 14 Dec 2026')).toHaveLength(2);
+});
+
 afterEach(() => { cleanup(); window.localStorage.clear(); mock.portfolios=[{id:"fixture",is_default:true,updated_at:"revision-1",payload:{name:"Fake portfolio"}}]; mock.response.mockReset(); mock.portfolioResponse.mockReset(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 const plainSleeve = (asset: string, source: string, first: string, series: string) => ({
@@ -105,7 +123,7 @@ it('shows the unchanged history component below Sleeve signals, only for default
   expect(details.open).toBe(false);
   expect(intro.compareDocumentPosition(note)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(note.compareDocumentPosition(details)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(screen.getByRole('table',{name:text.sleeveSignals}).compareDocumentPosition(note)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByRole('region',{name:text.sleeveSignals}).compareDocumentPosition(note)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.getByText(text.preview).compareDocumentPosition(details)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   details.open=true;fireEvent(details,new Event('toggle'));
   const table=screen.getByRole('table',{name:text.historySources});
@@ -115,7 +133,7 @@ it('shows the unchanged history component below Sleeve signals, only for default
   expect(mock.response).toHaveBeenCalledTimes(1); // Opening history never requests a preview or changes signals.
   expect(screen.getByText(text.actions.unchanged)).toBeTruthy();
   expect(screen.getByRole('link',{name:text.noHoldings})).toHaveProperty('href',expect.stringContaining('/rebalance-holdings'));
-  expect(within(screen.getByRole('table',{name:text.sleeveSignals})).getByText('Fake holding')).toBeTruthy();
+  expect(within(screen.getByRole('region',{name:text.sleeveSignals})).getAllByText('Fake holding').length).toBeGreaterThan(0);
   expect(screen.queryByText('2,500.00 USD')).toBeNull();
 });
 
@@ -232,12 +250,13 @@ it("links to Holdings when the account has no holdings", async () => {
 
 it("loads provisional preview only on opening and keeps action before the merged sleeve table",async()=>{
   mock.response.mockImplementation(async()=>json(payload));render(<Page/>);await screen.findByText(payload.caption);
-  const action=screen.getByText(text.monthlyAction), table=screen.getByRole("table",{name:text.sleeveSignals});
-  expect(action.compareDocumentPosition(table)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const confirmed=screen.getByRole('region',{name:text.sleeveSignals}), preview=screen.getByRole('region',{name:text.preview}), performance=screen.getByRole('region',{name:'My performance'});
+  expect(confirmed.compareDocumentPosition(preview)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(preview.compareDocumentPosition(performance)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(mock.response).toHaveBeenCalledTimes(1);
   const details=screen.getByText(text.preview).closest("details")!;details.open=true;fireEvent(details,new Event("toggle"));
   await waitFor(()=>expect(mock.response).toHaveBeenCalledWith("/api/today?preview=true"));
-  await screen.findByText("16 Oct 2026");
+  await screen.findByText(text.priceThrough+": 16 Oct 2026");
 });
 
 it("fetches only on load and explicit Refresh and prevents concurrent refreshes", async () => {
@@ -438,7 +457,7 @@ it.each(['unavailable','not_ready'])('shows fresh good sleeves and a specific %s
   const notice=(status==='not_ready' ? text.sleeveNotReady : text.sleeveUnavailable)
     .replace('{sleeve}','Gold Cross-Asset · Israel').replace('{reason}',reason);
   await screen.findAllByText(notice);
-  expect(screen.getByText('Fresh good allocation')).toBeTruthy();
+  expect(screen.getAllByText('Fresh good allocation').length).toBeGreaterThan(0);
   expect(screen.getAllByText(text.actions.unavailable).length).toBeGreaterThan(0);
   expect(screen.queryByText('Do not trade this partial plan')).toBeNull();
   expect(screen.queryByText(text.actions.changed)).toBeNull();
@@ -470,13 +489,13 @@ it('shows a complete signal normally while only its execution price is pending',
       signal_details:{'GLD 12-month return':'12.00%','IEF 12-month return':'3.00%'}}]};
   mock.response.mockImplementation(async()=>json(next));
   fireEvent.click(screen.getByRole('button',{name:text.refresh}));
-  const table=within(screen.getByRole('table',{name:text.sleeveSignals}));
+  const table=within(screen.getByRole('region',{name:text.sleeveSignals}));
   await table.findByText(text.executionPending);
-  const row=within(table.getByText('Known gold target').closest('tr')!);
-  expect(row.getByText('5141627')).toBeTruthy();
+  const row=within(table.getAllByText('Known gold target')[0].closest('li')!);
+  expect(row.getByText(text.securityNumber+' 5141627')).toBeTruthy();
   expect(row.getByText('risk-on')).toBeTruthy();
   expect(row.getByText('GLD 12-month return')).toBeTruthy();
-  expect(table.getByText('Fake holding')).toBeTruthy();
+  expect(table.getAllByText('Fake holding').length).toBeGreaterThan(0);
   expect(screen.queryByText(text.notReady)).toBeNull();
   expect(screen.queryByText(text.actions.unavailable)).toBeNull();
   expect(screen.queryByText(text.actionNotices.cannot_price)).toBeNull();
@@ -498,7 +517,7 @@ it.each([true,false])('shows dated indicative amounts only when a published NAV 
   const table=within(await screen.findByRole('table',{name:text.estimatedTrades}));
   expect(table.getByText('Pending cash fund')).toBeTruthy();
   expect(screen.getByText(text.estimateRecording)).toBeTruthy();
-  expect(within(screen.getByRole('table',{name:text.sleeveSignals})).getByText('risk-off')).toBeTruthy();
+  expect(within(screen.getByRole('region',{name:text.sleeveSignals})).getByText('risk-off')).toBeTruthy();
   if(priced){
     expect(table.getByText('about ₪1,000')).toBeTruthy();
     expect(table.getByText(text.estimateLabel.replace('{date}','30 Nov 2026'))).toBeTruthy();
