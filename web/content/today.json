@@ -1,6 +1,12 @@
 {
   "signalInputs": "Signal inputs",
   "title": "Today",
+  "holdThisMonth": "Hold this month",
+  "strategyTargets": "Strategy targets · Not actual holdings",
+  "details": "Details",
+  "provisional": "Provisional",
+  "possibleChange": "Possible change",
+  "unchangedSleeves": "{count} unchanged",
   "setup": "Set up a portfolio, then choose **Use as Today default** on the Portfolio page. It will sync privately across your devices.",
   "sleeveSignals": "Sleeve signals",
   "sleeve": "Sleeve",
