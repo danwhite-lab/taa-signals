@@ -5,9 +5,9 @@
   "closeMenu": "Close navigation menu",
   "pages": [
     { "label": "Today", "href": "/today/" },
+    { "label": "Holdings", "href": "/rebalance-holdings/" },
     { "label": "Signals", "href": "/signals/" },
     { "label": "Portfolio", "href": "/portfolio/" },
-    { "label": "Holdings", "href": "/rebalance-holdings/" },
     { "label": "Backtest", "href": "/backtest/" },
     { "label": "Research", "href": "/research/" },
     { "label": "Compare", "href": "/compare/" },

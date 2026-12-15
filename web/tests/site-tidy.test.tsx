@@ -21,10 +21,10 @@ it('uses the catalogue nav link and plain Signalboard title while keeping TEST L
   const nav=screen.getByRole('navigation',{name:'Primary navigation'});
   const links=within(nav).getAllByRole('link');
   expect(links.map(link=>link.textContent)).toEqual([
-    'Today','Signals','Portfolio','Holdings','Backtest','Research','Compare','Strategies'
+    'Today','Holdings','Signals','Portfolio','Backtest','Research','Compare','Strategies'
   ]);
   expect(links.map(link=>link.getAttribute('href'))).toEqual([
-    '/today','/signals','/portfolio','/rebalance-holdings','/backtest','/research','/compare','/strategy-catalogue'
+    '/today','/rebalance-holdings','/signals','/portfolio','/backtest','/research','/compare','/strategy-catalogue'
   ]);
   const link=screen.getByRole('link',{name:'Strategies'});
   expect(link.getAttribute('href')?.replace(/\/$/,'')).toBe('/strategy-catalogue');
@@ -44,6 +44,7 @@ it('keeps the closed mobile drawer out of the accessibility tree, then manages f
   fireEvent.click(menu);
   expect(menu.getAttribute('aria-expanded')).toBe('true');
   expect(document.activeElement).toBe(screen.getByRole('link',{name:'Today'}));
+  expect(within(screen.getByRole('navigation',{name:'Primary navigation'})).getAllByRole('link').slice(0,3).map(link=>link.textContent)).toEqual(['Today','Holdings','Signals']);
   expect(document.querySelector('.mobile-nav-header')?.hasAttribute('inert')).toBe(true);
   await waitFor(()=>expect(document.querySelector('.app-content')?.hasAttribute('inert')).toBe(true));
   fireEvent.keyDown(document,{key:'Escape'});

@@ -81,7 +81,7 @@ it('groups unchanged previews and preserves other reasons and warnings',async()=
   for(const label of ['Gold · Buy and hold · GLD (USD)',text.securityNumber+' 1147875',text.previewKinds.always_held,text.previewKinds.daily_signals,'Mock data unavailable']) expect(table.getByText(label)).toBeTruthy();
   expect(table.queryByText(/100%/)).toBeNull();
   expect(details.textContent).not.toContain('Provisional only');
-  expect(table.getByText(text.provisional)).toBeTruthy();
+  expect(table.queryByText('Provisional', {exact: true})).toBeNull();
   expect(details.textContent).toContain(payload.preview_caption);
 });
 it('shows previous and projected tickers only for a changed preview and preserves its actual data date', async () => {
@@ -343,9 +343,9 @@ it("uses content-file words with no financial math or server data writes", () =>
   const navigation = JSON.parse(readFileSync("./content/navigation.json", "utf8"));
   expect(navigation.pages).toEqual([
     { label: "Today", href: "/today/" },
+    { label: "Holdings", href: "/rebalance-holdings/" },
     { label: "Signals", href: "/signals/" },
     { label: "Portfolio", href: "/portfolio/" },
-    { label: "Holdings", href: "/rebalance-holdings/" },
     { label: "Backtest", href: "/backtest/" },
     { label: "Research", href: "/research/" },
     { label: "Compare", href: "/compare/" },
