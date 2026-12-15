@@ -343,9 +343,9 @@ it("uses content-file words with no financial math or server data writes", () =>
   const navigation = JSON.parse(readFileSync("./content/navigation.json", "utf8"));
   expect(navigation.pages).toEqual([
     { label: "Today", href: "/today/" },
+    { label: "Holdings", href: "/rebalance-holdings/" },
     { label: "Signals", href: "/signals/" },
     { label: "Portfolio", href: "/portfolio/" },
-    { label: "Holdings", href: "/rebalance-holdings/" },
     { label: "Backtest", href: "/backtest/" },
     { label: "Research", href: "/research/" },
     { label: "Compare", href: "/compare/" },
