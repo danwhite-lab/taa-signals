@@ -81,7 +81,7 @@ it('groups unchanged previews and preserves other reasons and warnings',async()=
   for(const label of ['Gold · Buy and hold · GLD (USD)',text.securityNumber+' 1147875',text.previewKinds.always_held,text.previewKinds.daily_signals,'Mock data unavailable']) expect(table.getByText(label)).toBeTruthy();
   expect(table.queryByText(/100%/)).toBeNull();
   expect(details.textContent).not.toContain('Provisional only');
-  expect(table.getByText(text.provisional)).toBeTruthy();
+  expect(table.queryByText('Provisional', {exact: true})).toBeNull();
   expect(details.textContent).toContain(payload.preview_caption);
 });
 it('shows previous and projected tickers only for a changed preview and preserves its actual data date', async () => {

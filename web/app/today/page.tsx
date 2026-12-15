@@ -220,7 +220,7 @@ function TodayView({ userId, portfolio, scopeReady, metadataBusy, refreshVersion
         </section>
         <section className={styles.signalPanel} aria-label={text.preview}>
           <details ref={previewPanel} className={styles.previewPanel} onToggle={event=>{if(event.currentTarget.open)void preview();}}>
-            <summary><span>{text.preview}</span><span className={styles.previewBadge}>{text.provisional}</span></summary>
+            <summary><span>{text.preview}</span></summary>
             <button className="btn btn-secondary" aria-label={text.refreshPreview} disabled={previewBusy || !scopeReady} onClick={() => void beforeRefresh().then(ok=>{if(ok)void preview(true);}).catch(failure=>setPreviewError(failureReason(failure)))}>{text.refresh}</button>
             {previewTime && <p className={styles.secondary}>{text.loaded.replace("{time}",loadedTodayTime(previewTime))}</p>}
             {previewError && <p role="alert">{previewError}</p>}
