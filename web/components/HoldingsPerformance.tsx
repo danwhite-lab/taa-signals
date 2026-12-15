@@ -14,6 +14,23 @@ type Summary = {started:boolean;unavailable?:string;as_of?:string;value_ils?:num
 type Reply = {performance:Summary;account_hash:string;workspace_revision:number};
 const money=(value:number|undefined)=>value===undefined ? words.unknown : words.money.replace("{value}",fmt.number(value,true));
 const percent=(value:number|null|undefined)=>value==null ? words.unknown : fmt.percent(value);
+const signedChange=(value:number,formatted:string)=> {
+  if(!Number.isFinite(value))return words.unknown;
+  if(!/[1-9]/.test(formatted))return formatted.replace(/[-−]/, '');
+  const unsigned=formatted.replace(/[-−]/, '');
+  return value > 0 ? `+${unsigned}` : value < 0 ? `−${unsigned}` : unsigned;
+};
+function ChangeFigure({value,formatted,emphasis=false}:{
+  value:number;formatted:string;emphasis?:boolean;
+}) {
+  const display=signedChange(value,formatted);
+  const tone=display.startsWith('+') ? styles.positive : display.startsWith('−') ? styles.negative : styles.neutral;
+  return <span className={emphasis ? `${tone} ${styles.changePercent}` : tone}>{display}</span>;
+}
+function ChangeValues({item,summary=false}:{item:Period;summary?:boolean}) {
+  return <><ChangeFigure value={item.gain_ils} formatted={money(item.gain_ils)}/>
+    {item.return != null && <>{summary ? ' (' : ' · '}<ChangeFigure value={item.return} formatted={percent(item.return)} emphasis/>{summary && ')'}</>}</>;
+}
 const monthFormat = new Intl.DateTimeFormat('en-GB', {timeZone:'Asia/Jerusalem',year:'numeric',month:'2-digit'});
 function currentMonth() {
   const parts = monthFormat.formatToParts(new Date(Date.now()));
@@ -59,8 +76,6 @@ export default function HoldingsPerformance({compact=false,accountHash,refreshVe
   const lastTrade = value?.last_trade;
   const showLastTradeColumn = value?.holdings?.some(row => row.last_trade != null);
   const gain = (item:Period) => money(item.gain_ils) + (item.return == null ? '' : ` · ${percent(item.return)}`);
-  const summaryGain = (item:Period) => <><span>{money(item.gain_ils)}</span>
-    {item.return != null && <span> ({percent(item.return)})</span>}</>;
   function period(item:Period|undefined|null,title:string){return <article><h3>{title}</h3>{item ? <>
     <strong>{money(item.gain_ils)} · {percent(item.return)}</strong><p>{words.since.replace('{date}',fmt.date(item.since))}</p>
   </> : <p>{words.noTrade}</p>}</article>;}
@@ -80,20 +95,20 @@ export default function HoldingsPerformance({compact=false,accountHash,refreshVe
           <dt>{words.accountValue}</dt><dd>{money(value.value_ils)}</dd>
         </div>}
         <div className={styles.change}>
-          <dt>{words.gainSince.replace('{date}',fmt.date(overall.since))}</dt><dd>{summaryGain(overall)}</dd>
+          <dt>{words.gainSince.replace('{date}',fmt.date(overall.since))}</dt><dd><ChangeValues item={overall} summary/></dd>
         </div>
         {month && <div className={styles.change}>
           <dt>{words.thisMonth} <small>({words.monthSince.replace('{date}',fmt.date(month.since_date))})</small></dt>
-          <dd>{summaryGain(month)}</dd>
+          <dd><ChangeValues item={month} summary/></dd>
         </div>}
         {value?.as_of && <div className={styles.updated}>
           <dt>{words.lastUpdated}</dt><dd>{fmt.date(value.as_of)}</dd>
         </div>}
       </dl>
       <div className={styles.tableScroll}><table className={styles.table} aria-label={words.table}>
-        <thead><tr><th>{words.holding}</th><th>{words.value}</th><th>{words.overall}</th><th>{words.thisMonth}</th>{showLastTradeColumn && <th>{words.lastTrade}</th>}<th>{words.priceDate}</th></tr></thead>
-        <tbody>{value?.holdings?.map(row=><tr key={row.id}><td>{row.label}</td><td>{money(row.value_ils)}</td>
-          <td>{gain(row.overall)}</td><td>{month && row.this_month ? gain(row.this_month) : words.unknown}</td>{showLastTradeColumn && <td>{row.last_trade ? gain(row.last_trade) : words.unknown}</td>}
+        <thead><tr><th>{words.holding}</th><th className={styles.numeric}>{words.value}</th><th className={styles.numeric}>{words.overall}</th><th className={styles.numeric}>{words.thisMonth}</th>{showLastTradeColumn && <th className={styles.numeric}>{words.lastTrade}</th>}<th>{words.priceDate}</th></tr></thead>
+        <tbody>{value?.holdings?.map(row=><tr key={row.id}><td>{row.label}</td><td className={styles.numeric}>{money(row.value_ils)}</td>
+          <td className={styles.numeric}><ChangeValues item={row.overall}/></td><td className={styles.numeric}>{month && row.this_month ? <ChangeValues item={row.this_month}/> : <span className={styles.neutral}>{words.unknown}</span>}</td>{showLastTradeColumn && <td className={styles.numeric}>{row.last_trade ? <ChangeValues item={row.last_trade}/> : <span className={styles.neutral}>{words.unknown}</span>}</td>}
           <td>{row.price_date ? fmt.date(row.price_date) : words.unknown}</td></tr>)}</tbody>
       </table></div>
     </>)}
