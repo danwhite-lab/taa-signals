@@ -52,6 +52,9 @@
 .fundDetails > li + li { margin-top: .35rem; }
 .signalPanel > .previewPanel { margin: 0; }
 .previewPanel > summary { color: var(--text); font-size: 1.2rem; font-weight: 700; }
+.previewToolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem .85rem; margin: .85rem 0 .65rem; }
+.previewToolbar > button { min-height: 44px; padding-inline: 1rem; }
+.previewToolbar > p { margin: 0; }
 .previewBadge { display: inline-block; margin-inline-start: .4rem; background: var(--surface-tint); color: var(--muted); border-radius: 4px; padding: 3px 6px; font-size: .75rem; font-weight: 600; }
 .unchanged { border-top: 1px solid var(--divider); padding-top: .65rem; }
 @media (max-width: 760px) {
