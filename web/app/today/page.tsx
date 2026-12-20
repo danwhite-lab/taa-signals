@@ -8,7 +8,7 @@ import { registryMessage, registryResponseMessage } from "../../lib/my-funds-err
 import { authorizedResponse, ApiError } from "../../lib/api";
 import * as fmt from "../../lib/format";
 import { SignedInUserContext } from "../../components/AuthGate";
-import { readSavedToday, completeToday, completePreview, displayableToday, loadedTodayTime, loadedBeforeToday } from "../../lib/today-local-result";
+import { readSavedToday, completeToday, completePreview, savePreview, displayablePreview, displayableToday, loadedTodayTime, loadedBeforeToday } from "../../lib/today-local-result";
 import { activePortfolio, activateDeviceUser, syncPortfolio, scopeEvent, readDeviceResult, saveDeviceResult, type ResultScope } from "../../lib/device-results";
 import StrategyHealth from "../../components/StrategyHealth";
 import HoldingsPerformance from "../../components/HoldingsPerformance";
@@ -130,9 +130,9 @@ function TodayView({ userId, portfolio, scopeReady, metadataBusy, refreshVersion
       const response=await authorizedResponse(`/api/today?preview=true${force || live.current ? "&live=true" : ""}`);
       if(!response.ok) throw new DisplayFailure(await httpFailure(response));
       const next=await response.json().catch(()=>{throw new DisplayFailure(text.invalidResponse);}) as Today;
-      if(!completePreview(next)) throw new DisplayFailure(displayableToday(next) ? incompleteReason(next) : text.invalidResponse);
+      if(!displayablePreview(next)) throw new DisplayFailure(text.previewRefreshFailed);
       if(mounted.current && current===generation.current){
-        setPreviewValue(next); setPreviewTime(saveDeviceResult(savedScope,"preview",next,completePreview)); setPreviewLoaded(true);
+        setPreviewValue(next); setPreviewTime(savePreview(savedScope,next)); setPreviewLoaded(true);
       }
     } catch (failure) { if(current===generation.current)setPreviewError(failureReason(failure)); }
     finally {previewFlight.current=false;if(mounted.current && current===generation.current){setPreviewBusy(false);if(previewQueued.current){previewQueued.current=false;void preview(true);}}}
@@ -171,7 +171,11 @@ function TodayView({ userId, portfolio, scopeReady, metadataBusy, refreshVersion
   const shownPreview=previewValue ?? value;
   const currentComplete=completeToday(value);
   const previewRows = shownPreview?.previews ?? [];
-  const isQuiet = (row: Preview) => row.change === "no" && !!row.price_as_of &&
+  const previewBaseline = (row: Preview) => !shownPreview?.stale && row.label !== null
+    ? shownPreview?.signals.find(signal => signal.label === row.label && signal.status_code === "ok"
+        && !signal.execution_pending && !signal.error_code && signal.holding_display.length > 0)
+    : undefined;
+  const isQuiet = (row: Preview) => !!previewBaseline(row) && row.change === "no" && !!row.price_as_of &&
     !!row.allocation_display?.length && !row.error_code && !row.reason && !row.kind;
   const unchanged = previewRows.filter(isQuiet);
   const quietRows = unchanged.length;
@@ -221,22 +225,29 @@ function TodayView({ userId, portfolio, scopeReady, metadataBusy, refreshVersion
         <section className={styles.signalPanel} aria-label={text.preview}>
           <details ref={previewPanel} className={styles.previewPanel} onToggle={event=>{if(event.currentTarget.open)void preview();}}>
             <summary><span>{text.preview}</span></summary>
-            <button className="btn btn-secondary" aria-label={text.refreshPreview} disabled={previewBusy || !scopeReady} onClick={() => void beforeRefresh().then(ok=>{if(ok)void preview(true);}).catch(failure=>setPreviewError(failureReason(failure)))}>{text.refresh}</button>
-            {previewTime && <p className={styles.secondary}>{text.loaded.replace("{time}",loadedTodayTime(previewTime))}</p>}
+            <div className={styles.previewToolbar}>
+              <button className="btn btn-secondary" aria-label={text.refreshPreview} disabled={previewBusy || !scopeReady} onClick={() => void beforeRefresh().then(ok=>{if(ok)void preview(true);}).catch(failure=>setPreviewError(failureReason(failure)))}>{text.refresh}</button>
+              {previewTime && <p className={styles.secondary}>{(previewError || loadedBeforeToday(previewTime) ? text.previousPreview : text.loaded)
+                .replace("{time}", loadedTodayTime(previewTime))}</p>}
+            </div>
             {previewError && <p role="alert">{previewError}</p>}
             {previewBusy && <p role="status">{text.previewLoading}</p>}
             <ul className={styles.signalList}>{previewRows.map((row, i) => {
               if(isQuiet(row)) return null;
-              const current = currentComplete && !value.stale && row.label !== null && value.signals[i]?.label === row.label ? value.signals[i] : undefined;
+              const current = previewBaseline(row);
               const prior = allocationLabel(current?.holding_display,metadata);
-              const projected = allocationLabel(row.allocation_display,metadata);
-              const hasFunds=!!row.allocation_display?.length;
+              const projected = row.price_as_of && !row.error_code ? allocationLabel(row.allocation_display,metadata) : undefined;
+              const hasFunds = !!projected && !!row.allocation_display?.length;
+              const nonTiming = row.kind === "always_held" || row.kind === "daily_signals";
               return <li key={i} className={styles.signalRow}>
                 <div className={styles.signalHeading}><h3>{shortSleeveName(row.label,current?.display_name)}</h3>
-                  {row.change === "yes" && <span className={styles.previewBadge}>{prior ? text.possibleChange : text.projectedAllocation}</span>}</div>
+                  {projected && (row.change === "yes" || !prior) && <span className={styles.previewBadge}>{prior ? text.possibleChange : text.projectedAllocation}</span>}</div>
                 {projected ? <strong className={styles.ticker}>{row.change === "yes" && prior && prior !== projected && <><span className={styles.secondaryInline}>{prior}</span><span aria-label=" to "> → </span></>}<span>{projected}</span></strong> :
-                  <p>{issue(row.error_code) ?? (row.kind ? text.previewKinds[row.kind] : row.reason) ?? text.unavailable}</p>}
-                {row.price_as_of && <p className={styles.secondary}>{text.priceThrough}: {fmt.date(row.price_as_of)}</p>}
+                  nonTiming && !row.error_code ? <p>{text.previewKinds[row.kind!]}</p> :
+                  <p>{text.previewKinds.no_preview}
+                    {(row.error_code || row.reason) && <small className={styles.secondary}>{issue(row.error_code) ?? row.reason}</small>}
+                  </p>}
+                {projected && row.price_as_of && <p className={styles.secondary}>{text.priceThrough}: {fmt.date(row.price_as_of)}</p>}
                 {hasFunds && <details><summary>{text.details}</summary><p>{sleeveName(row.label)}</p><FundDetails parts={row.allocation_display!} metadata={metadata}/></details>}
               </li>;
             })}</ul>

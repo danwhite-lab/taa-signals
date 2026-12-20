@@ -44,7 +44,7 @@
   "previewKinds": {
     "always_held": "Always held",
     "daily_signals": "Daily signals - see Signals page",
-    "no_preview": "No preview available"
+    "no_preview": "Preview unavailable"
   },
   "shortNames": {
     "A-RVol Shifter V3 Cash-Only": "A-RVol V3",
@@ -77,7 +77,9 @@
     "unavailable": "No action can be determined until every sleeve has a valid signal."
   },
   "staleWarning": "This signal may be stale. Check that the data sources are up to date before acting.",
-  "preview": "Next month portfolio preview",
+  "preview": "Next month preview",
+  "previousPreview": "Previous preview loaded {time}",
+  "previewRefreshFailed": "Couldn’t refresh the next-month preview.",
   "projectedAllocation": "Projected allocation",
   "change": "Change vs current",
   "priceThrough": "Price data through",
@@ -85,7 +87,7 @@
   "no": "No",
   "dash": "—",
   "footer": "Edit this portfolio or choose a different default on the Portfolio page.",
-  "refreshPreview": "Refresh next month portfolio preview",
+  "refreshPreview": "Refresh next month preview",
   "refreshFailed": "Refresh failed",
   "refresh": "Refresh",
   "loaded": "Loaded {time}",

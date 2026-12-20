@@ -67,7 +67,7 @@ it('shows ticker-first signals with fund details and live status visible separat
 });
 
 it('groups unchanged previews and preserves other reasons and warnings',async()=>{
-  mock.response.mockResolvedValue(json({...payload,previews:[
+  mock.response.mockResolvedValue(json({...payload,signals:[{...payload.signals[0],label:'Buy and Hold Gold GLD'}],previews:[
     {...payload.previews[0],label:'Buy and Hold Gold GLD',allocation_display:[{name:'Mock local gold',security_number:'1147875',weight_text:null}]},
     {...payload.previews[0],allocation_display:[],kind:'always_held'},
     {...payload.previews[0],allocation_display:[],kind:'daily_signals'},
@@ -137,7 +137,7 @@ it('shows the unchanged history component below Sleeve signals, only for default
   expect(mock.response).toHaveBeenCalledTimes(1); // Opening history never requests a preview or changes signals.
   expect(screen.getByText(text.actions.unchanged)).toBeTruthy();
   expect(screen.getByRole('link',{name:text.noHoldings})).toHaveProperty('href',expect.stringContaining('/rebalance-holdings'));
-  expect(within(screen.getByRole('region',{name:text.sleeveSignals})).getAllByText('Fake holding').length).toBeGreaterThan(0);
+  expect(within(screen.getByRole('region',{name:text.sleeveSignals})).getAllByText('Fake holding').some(node=>node.closest('strong'))).toBe(true);
   expect(screen.queryByText('2,500.00 USD')).toBeNull();
 });
 
@@ -610,7 +610,8 @@ it("reopens all three complete results with their own times and no calculation r
   expect(screen.getByText('Complete saved health')).toBeTruthy();
   const details=screen.getByText(text.preview).closest('details')!;details.open=true;fireEvent(details,new Event('toggle'));
   await waitFor(()=>expect(screen.getByRole('button',{name:text.refresh})).toHaveProperty('disabled',false));
-  expect(screen.getAllByText(/Loaded 01 Jan 2020, 11:40/)).toHaveLength(3);
+  expect(screen.getAllByText(/Loaded 01 Jan 2020, 11:40/)).toHaveLength(2);
+  expect(screen.getByText(/Previous preview loaded 01 Jan 2020, 11:40/)).toBeTruthy();
   expect(mock.response).not.toHaveBeenCalled();
 });
 
@@ -643,15 +644,43 @@ it.each(['http','partial'])('failed %s refreshes keep all three saved results an
   fireEvent.click(screen.getByRole('button',{name:text.refresh}));
   const details=screen.getByText(text.preview).closest('details')!;details.open=true;fireEvent(details,new Event('toggle'));
   if(kind==='http') await waitFor(()=>expect(screen.getAllByText(httpMessage(502))).toHaveLength(2));
-  else await screen.findAllByText(text.incompleteResult);
+  else await screen.findByText(text.previewRefreshFailed);
   expect(screen.getByText(text.refreshFailed)).toBeTruthy(); // Health retains its own failure notice.
   for(const [key,value] of original)expect(localStorage.getItem(key)).toBe(value);
   expect(screen.getByText(completePortfolio.caption)).toBeTruthy();expect(screen.getByText('Complete saved health')).toBeTruthy();
-  if(kind==='http') expect(screen.getAllByText(/Loaded 01 Jan 2020, 11:40/)).toHaveLength(3);
-  else {
-    expect(screen.getAllByText(/Loaded 01 Jan 2020, 11:40/)).toHaveLength(2);
-    expect(screen.getByText(/Last complete result loaded 01 Jan 2020, 11:40/)).toBeTruthy();
-  }
+  expect(screen.getByText(/Previous preview loaded 01 Jan 2020, 11:40/)).toBeTruthy();
+  expect(screen.getAllByText(/Loaded 01 Jan 2020, 11:40/)).toHaveLength(kind==='http' ? 2 : 1);
+  if(kind==='partial') expect(screen.getByText(/Last complete result loaded 01 Jan 2020, 11:40/)).toBeTruthy();
+});
+
+it('refreshes previews independently and isolates unavailable sleeves', async () => {
+  await seedAllResults();
+  render(signedPage());
+  const region = within(screen.getByRole('region', {name:'Next month preview'}));
+  const details = region.getByText('Next month preview').closest('details')!;
+  details.open=true;fireEvent(details,new Event('toggle'));
+  const officialMissing = 'No strategy decisions exist yet; at least 12 prior monthly observations are required.';
+  const previewMissing = 'Required preview price not published';
+  const missing = {...completePortfolio.signals[0],status_code:'unavailable',status:officialMissing,holding_display:[]};
+  const result = {...completePortfolio,monthly_action:'unavailable',signals:[missing,{...missing,label:'Inflation Compass Standard'}],
+    previews:[
+      {...completePortfolio.previews[0],change:'yes',price_as_of:'2026-12-18',allocation_display:[{name:'New projection',security_number:null,weight_text:null}]},
+      {...completePortfolio.previews[0],label:'Inflation Compass Standard',allocation_display:[],price_as_of:null,change:null,kind:'no_preview',reason:previewMissing},
+    ]};
+  mock.response.mockImplementation(async () => json(result));
+  const refresh = region.getByRole('button',{name:text.refreshPreview});
+  await waitFor(()=>expect(refresh).toHaveProperty('disabled',false));
+  fireEvent.click(refresh);
+  expect((await region.findAllByText('New projection')).some(node=>node.closest('strong'))).toBe(true);
+  expect(region.getByText(text.priceThrough+': 18 Dec 2026')).toBeTruthy();
+  expect(region.getByText(text.projectedAllocation)).toBeTruthy();
+  expect(region.getByText(text.previewKinds.no_preview)).toBeTruthy();
+  expect(region.getByText(previewMissing)).toBeTruthy();
+  expect(region.queryByText(officialMissing)).toBeNull();
+  expect(region.queryByText(text.possibleChange)).toBeNull();
+  expect(region.queryByText(/Previous preview loaded/)).toBeNull();
+  expect(within(screen.getByRole('region',{name:text.sleeveSignals})).getAllByText('Fake holding').length).toBeGreaterThan(0);
+  expect(mock.response.mock.calls.map(([path])=>path)).toEqual(['/api/today?preview=true&live=true']);
 });
 
 it('clears all old sections when the saved default portfolio changes elsewhere',async()=>{

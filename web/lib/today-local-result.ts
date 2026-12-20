@@ -1,4 +1,4 @@
-import { activePortfolio, resultKey, readDeviceResult, saveDeviceResult } from "./device-results";
+import { activePortfolio, resultKey, readDeviceResult, saveDeviceResult, type ResultScope } from "./device-results";
 // Device-only, account/portfolio-scoped display snapshots. Never used by calculations or APIs.
 export type SavedToday<T> = { version: 1; loadedAt: string; result: T };
 export const todayStorageKey = (userId: string) => resultKey({userId, portfolio:activePortfolio(userId) ?? "unverified"}, "today");
@@ -64,12 +64,30 @@ export function saveToday<T>(userId: string | null, result: T): string | null {
   return saveDeviceResult(userId && portfolio ? {userId,portfolio} : undefined, "today", result, completeToday);
 }
 
+// A preview can be displayed even when the official signal or holdings are
+// incomplete. Only require a well-formed response and a row for each sleeve.
+export function displayablePreview(value: unknown): boolean {
+  return displayableToday(value) && object(value) && value.has_default === true
+    && array(value.previews) && value.previews.length > 0 && array(value.signals)
+    && value.previews.length === value.signals.length
+    && value.previews.every((row, i) => {
+      const signal = (value.signals as unknown[])[i];
+      return object(row) && object(signal) && row.label === signal.label
+        && (row.error_code == null || typeof row.error_code === "string")
+        && (row.change == null || row.change === "yes" || row.change === "no")
+        && (row.kind == null || ["always_held", "daily_signals", "no_preview"].includes(String(row.kind)));
+    });
+}
+
 export function completePreview(value: unknown): boolean {
-  if (!completeToday(value) || !object(value) || !array(value.previews) || !array(value.signals)
-      || value.previews.length !== value.signals.length) return false;
+  if (!displayablePreview(value) || !object(value) || !array(value.previews)) return false;
   return value.previews.every(row => object(row) && !row.error_code &&
     (["always_held", "daily_signals", "no_preview"].includes(String(row.kind)) ||
      (array(row.allocation_display) && row.allocation_display.length > 0 && typeof row.price_as_of === "string")));
+}
+
+export function savePreview<T>(scope: ResultScope | undefined, result: T): string {
+  return saveDeviceResult(scope, "preview", result, completePreview) ?? new Date().toISOString();
 }
 
 export function loadedTodayTime(stamp: string): string {
