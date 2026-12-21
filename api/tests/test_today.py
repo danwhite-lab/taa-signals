@@ -502,3 +502,17 @@ def test_today_live_option_is_request_scoped_and_timing_exposes_origin(frozen, m
 @pytest.mark.parametrize("query", ["live=yes", "live=true&live=false", "live=true&user_id=other"])
 def test_today_live_option_keeps_query_validation(frozen, query):
     assert client.get(f"/api/today?{query}", headers=HEADERS).status_code == 400
+
+
+def test_inflation_compass_preview_names_missing_fed_input_and_recovers():
+    definition = page.definition_for_label("Inflation Compass Standard Israel")
+    market_day = pd.Timestamp.now(tz="UTC").tz_localize(None).normalize()
+    days = pd.bdate_range(end=market_day, periods=280).union(pd.DatetimeIndex([market_day]))
+    frames = pd.DataFrame({asset: 100.0 for asset in definition.model_class.data_assets}, index=days)
+    frames["T5YIE"] = float("nan")
+    preview, reason = page.preview_for(definition.label, frames)
+    assert preview is None and "T5YIE" in reason
+    frames["T5YIE"] = 2.13
+    preview, reason = page.preview_for(definition.label, frames)
+    assert reason is None and preview["price_as_of"] == market_day
+    assert preview["weights"]

@@ -5,6 +5,8 @@ from io import BytesIO
 from pathlib import Path
 import re
 from typing import Iterable, Mapping
+from urllib.parse import urlencode
+from urllib.request import urlopen
 
 import pandas as pd
 
@@ -167,23 +169,57 @@ def download_latest_yahoo_close(ticker: str) -> tuple[float, pd.Timestamp]:
     return float(closes.iloc[-1]), timestamp
 
 
+def _fred_observations(frame: pd.DataFrame, series_id: str, *, archived: bool = False) -> pd.Series:
+    date_column = next((column for column in frame.columns if str(column).strip().lower() in {"date", "observation_date"}), None)
+    if date_column is None:
+        raise ValueError("Response did not contain a date column.")
+    if archived:
+        candidates = [column for column in frame.columns if re.fullmatch(re.escape(series_id) + r"_[0-9]{8}", str(column))]
+        if len(candidates) != 1:
+            raise ValueError("Response did not contain exactly one vintage of the requested series.")
+        value_column = candidates[0]
+        vintage = pd.to_datetime(value_column.rsplit("_", 1)[-1], format="%Y%m%d")
+    else:
+        value_column = series_id
+    if value_column not in frame:
+        raise ValueError(f"Response did not contain {series_id}.")
+    dates = pd.to_datetime(frame[date_column], errors="raise")
+    values = pd.to_numeric(frame[value_column].replace(".", float("nan")), errors="raise").astype(float)
+    indexed = pd.Series(values.to_numpy(), index=pd.DatetimeIndex(dates, name=date_column))
+    valid = indexed.dropna()
+    if valid.empty or indexed.index.hasnans or indexed.index.has_duplicates or not valid.map(lambda value: abs(value) < float("inf")).all():
+        raise ValueError("Response did not contain usable observation history.")
+    if archived:
+        current_day = pd.Timestamp.now(tz="UTC").tz_localize(None).normalize()
+        latest = valid.index.max()
+        if not current_day - pd.Timedelta(days=7) <= latest <= vintage <= current_day:
+            raise ValueError("The archived release is not current.")
+    return indexed
+
+
+def _read_fred_csv(url: str) -> pd.DataFrame:
+    with urlopen(url, timeout=12) as response:
+        return pd.read_csv(response)
+
+
 def download_fred_series(series_ids: Iterable[str]) -> pd.DataFrame:
-    """Download public daily FRED observations without fabricating gaps."""
-    series = tuple(series_ids)
+    """Use published daily observations; never fill gaps or substitute a series."""
     result: dict[str, pd.Series] = {}
-    for series_id in series:
-        url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}"
+    for series_id in series_ids:
+        query = urlencode({"id": series_id})
         try:
-            frame = pd.read_csv(url)
-        except Exception as exc:
-            raise RuntimeError(f"FRED download failed for {series_id}: {exc}") from exc
-        date_column = next((column for column in frame.columns if str(column).strip().lower() in {"date", "observation_date"}), None)
-        if date_column is None:
-            raise RuntimeError(f"FRED response for {series_id} did not contain a date column.")
-        if series_id not in frame.columns:
-            raise RuntimeError(f"FRED response did not contain {series_id}.")
-        frame[date_column] = pd.to_datetime(frame[date_column], errors="coerce")
-        result[series_id] = pd.to_numeric(frame.dropna(subset=[date_column]).set_index(date_column)[series_id], errors="coerce")
+            observations = _fred_observations(_read_fred_csv(
+                f"https://fred.stlouisfed.org/graph/fredgraph.csv?{query}"), series_id)
+        except Exception as primary:
+            try:
+                # The same St. Louis Fed series via its official archive, with
+                # no vintage date specified so the graph uses the latest release.
+                # Use a complete release, not a splice with the failed response.
+                observations = _fred_observations(_read_fred_csv(
+                    f"https://alfred.stlouisfed.org/graph/alfredgraph.csv?{query}"), series_id, archived=True)
+            except Exception as alternate:
+                raise RuntimeError(f"FRED download failed for {series_id}: {primary}; ALFRED fallback: {alternate}") from alternate
+        result[series_id] = observations
     return _clean_prices(pd.DataFrame(result))
 
 
