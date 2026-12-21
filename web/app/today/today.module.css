@@ -50,8 +50,6 @@
 .ticker { display: block; margin-top: .2rem; font-size: 1.15rem; }
 .fundDetails { margin: .3rem 0; }
 .fundDetails > li + li { margin-top: .35rem; }
-.signalPanel > .previewPanel { margin: 0; }
-.previewPanel > summary { color: var(--text); font-size: 1.2rem; font-weight: 700; }
 .previewToolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem .85rem; margin: .85rem 0 .65rem; }
 .previewToolbar > button { min-height: 44px; padding-inline: 1rem; }
 .previewToolbar > p { margin: 0; }

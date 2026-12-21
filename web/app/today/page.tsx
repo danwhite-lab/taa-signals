@@ -118,7 +118,7 @@ function TodayView({ userId, portfolio, scopeReady, metadataBusy, refreshVersion
   const [previewError,setPreviewError] = useState("");
   const [previewBusy,setPreviewBusy] = useState(false), [previewLoaded,setPreviewLoaded] = useState(!!savedPreview);
   const previewQueued=useRef(false), mounted=useRef(true);
-  const previewFlight = useRef(false), previewPanel = useRef<HTMLDetailsElement>(null);
+  const previewFlight = useRef(false);
   const refreshSeen = useRef(0), initialLoad = useRef(false);
   const generation = useRef(0);
   const live = useRef(false);
@@ -167,7 +167,8 @@ function TodayView({ userId, portfolio, scopeReady, metadataBusy, refreshVersion
       void load(true); void preview(true);
     } else if (!saved && !initialLoad.current) { initialLoad.current=true; void load(); }
   }, [scopeReady,refreshVersion]);
-  useEffect(() => { if (scopeReady && previewPanel.current?.open && !previewLoaded) void preview(); }, [scopeReady]);
+  const hasDefault = value?.has_default === true;
+  useEffect(() => { if (scopeReady && hasDefault && !previewLoaded) void preview(); }, [scopeReady,hasDefault]);
   const shownPreview=previewValue ?? value;
   const currentComplete=completeToday(value);
   const previewRows = shownPreview?.previews ?? [];
@@ -223,43 +224,41 @@ function TodayView({ userId, portfolio, scopeReady, metadataBusy, refreshVersion
           })}</ul>
         </section>
         <section className={styles.signalPanel} aria-label={text.preview}>
-          <details ref={previewPanel} className={styles.previewPanel} onToggle={event=>{if(event.currentTarget.open)void preview();}}>
-            <summary><span>{text.preview}</span></summary>
-            <div className={styles.previewToolbar}>
-              <button className="btn btn-secondary" aria-label={text.refreshPreview} disabled={previewBusy || !scopeReady} onClick={() => void beforeRefresh().then(ok=>{if(ok)void preview(true);}).catch(failure=>setPreviewError(failureReason(failure)))}>{text.refresh}</button>
-              {previewTime && <p className={styles.secondary}>{(previewError || loadedBeforeToday(previewTime) ? text.previousPreview : text.loaded)
-                .replace("{time}", loadedTodayTime(previewTime))}</p>}
-            </div>
-            {previewError && <p role="alert">{previewError}</p>}
-            {previewBusy && <p role="status">{text.previewLoading}</p>}
-            <ul className={styles.signalList}>{previewRows.map((row, i) => {
-              if(isQuiet(row)) return null;
-              const current = previewBaseline(row);
-              const prior = allocationLabel(current?.holding_display,metadata);
-              const projected = row.price_as_of && !row.error_code ? allocationLabel(row.allocation_display,metadata) : undefined;
-              const hasFunds = !!projected && !!row.allocation_display?.length;
-              const nonTiming = row.kind === "always_held" || row.kind === "daily_signals";
-              return <li key={i} className={styles.signalRow}>
-                <div className={styles.signalHeading}><h3>{shortSleeveName(row.label,current?.display_name)}</h3>
-                  {projected && (row.change === "yes" || !prior) && <span className={styles.previewBadge}>{prior ? text.possibleChange : text.projectedAllocation}</span>}</div>
-                {projected ? <strong className={styles.ticker}>{row.change === "yes" && prior && prior !== projected && <><span className={styles.secondaryInline}>{prior}</span><span aria-label=" to "> → </span></>}<span>{projected}</span></strong> :
-                  nonTiming && !row.error_code ? <p>{text.previewKinds[row.kind!]}</p> :
-                  <p>{text.previewKinds.no_preview}
-                    {(row.error_code || row.reason) && <small className={styles.secondary}>{issue(row.error_code) ?? row.reason}</small>}
-                  </p>}
-                {projected && row.price_as_of && <p className={styles.secondary}>{text.priceThrough}: {fmt.date(row.price_as_of)}</p>}
-                {hasFunds && <details><summary>{text.details}</summary><p>{sleeveName(row.label)}</p><FundDetails parts={row.allocation_display!} metadata={metadata}/></details>}
-              </li>;
-            })}</ul>
-            {quietRows > 0 && <details className={styles.unchanged}><summary>{text.unchangedSleeves.replace("{count}",String(quietRows))}</summary>
-              <ul className={styles.signalList}>{unchanged.map((row,i)=><li key={i} className={styles.signalRow}>
-                <h3>{shortSleeveName(row.label)}</h3><p>{allocationLabel(row.allocation_display,metadata)}</p>
-                <p className={styles.secondary}>{text.priceThrough}: {fmt.date(row.price_as_of!)}</p>
-                <details><summary>{text.details}</summary><p>{sleeveName(row.label)}</p><FundDetails parts={row.allocation_display!} metadata={metadata}/></details>
-              </li>)}</ul>
-            </details>}
-            {shownPreview?.preview_caption && <p className={styles.secondary}>{fmt.text(shownPreview.preview_caption)}</p>}
-          </details>
+          <h2>{text.preview}</h2>
+          <div className={styles.previewToolbar}>
+            <button className="btn btn-secondary" aria-label={text.refreshPreview} disabled={previewBusy || !scopeReady} onClick={() => void beforeRefresh().then(ok=>{if(ok)void preview(true);}).catch(failure=>setPreviewError(failureReason(failure)))}>{text.refresh}</button>
+            {previewTime && <p className={styles.secondary}>{(previewError || loadedBeforeToday(previewTime) ? text.previousPreview : text.loaded)
+              .replace("{time}", loadedTodayTime(previewTime))}</p>}
+          </div>
+          {previewError && <p role="alert">{previewError}</p>}
+          {previewBusy && <p role="status">{text.previewLoading}</p>}
+          <ul className={styles.signalList}>{previewRows.map((row, i) => {
+            if(isQuiet(row)) return null;
+            const current = previewBaseline(row);
+            const prior = allocationLabel(current?.holding_display,metadata);
+            const projected = row.price_as_of && !row.error_code ? allocationLabel(row.allocation_display,metadata) : undefined;
+            const hasFunds = !!projected && !!row.allocation_display?.length;
+            const nonTiming = row.kind === "always_held" || row.kind === "daily_signals";
+            return <li key={i} className={styles.signalRow}>
+              <div className={styles.signalHeading}><h3>{shortSleeveName(row.label,current?.display_name)}</h3>
+                {projected && (row.change === "yes" || !prior) && <span className={styles.previewBadge}>{prior ? text.possibleChange : text.projectedAllocation}</span>}</div>
+              {projected ? <strong className={styles.ticker}>{row.change === "yes" && prior && prior !== projected && <><span className={styles.secondaryInline}>{prior}</span><span aria-label=" to "> → </span></>}<span>{projected}</span></strong> :
+                nonTiming && !row.error_code ? <p>{text.previewKinds[row.kind!]}</p> :
+                <p>{text.previewKinds.no_preview}
+                  {(row.error_code || row.reason) && <small className={styles.secondary}>{issue(row.error_code) ?? row.reason}</small>}
+                </p>}
+              {projected && row.price_as_of && <p className={styles.secondary}>{text.priceThrough}: {fmt.date(row.price_as_of)}</p>}
+              {hasFunds && <details><summary>{text.details}</summary><p>{sleeveName(row.label)}</p><FundDetails parts={row.allocation_display!} metadata={metadata}/></details>}
+            </li>;
+          })}</ul>
+          {quietRows > 0 && <details className={styles.unchanged}><summary>{text.unchangedSleeves.replace("{count}",String(quietRows))}</summary>
+            <ul className={styles.signalList}>{unchanged.map((row,i)=><li key={i} className={styles.signalRow}>
+              <h3>{shortSleeveName(row.label)}</h3><p>{allocationLabel(row.allocation_display,metadata)}</p>
+              <p className={styles.secondary}>{text.priceThrough}: {fmt.date(row.price_as_of!)}</p>
+              <details><summary>{text.details}</summary><p>{sleeveName(row.label)}</p><FundDetails parts={row.allocation_display!} metadata={metadata}/></details>
+            </li>)}</ul>
+          </details>}
+          {shownPreview?.preview_caption && <p className={styles.secondary}>{fmt.text(shownPreview.preview_caption)}</p>}
         </section>
       </div>
     </>)}

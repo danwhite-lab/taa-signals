@@ -28,6 +28,7 @@ const payload = { has_default: true, has_holdings: false, actions: [], action_no
   previews: [{ label: "Fake sleeve", allocation: "Fake holding 100%", allocation_display:[{name:"Fake holding",security_number:null,weight_text:null}], kind:null, change: "no", price_as_of: "2026-10-16", reason: null, error_code: null }],
   preview_caption: "Mock latest common eligible price caption", warnings: [], public_sleeves: [], timing: {} };
 const json = (value: unknown, status=200) => new Response(JSON.stringify(value), { status });
+const savedTestStamp=new Date(2020,0,1,11,40).toISOString();
 const httpMessage=(status:number,reason=(text.requestErrors as Record<string,string>)[String(status)])=>text.httpFailure.replace('{status}',String(status)).replace('{reason}',reason);
 
 it.each(['This sleeve uses completed months only.','No common current-month price row is available for the preview.','An unmapped reason from a newer sleeve'])('keeps a mixed portfolio preview complete with a non-fatal reason: %s',async reason=>{
@@ -36,7 +37,6 @@ it.each(['This sleeve uses completed months only.','No common current-month pric
   expect(completePreview(mixed)).toBe(true);
   mock.response.mockImplementation(async()=>json(mixed));
   render(signedPage());await screen.findByText(payload.caption);
-  const details=screen.getByText(text.preview).closest('details')!;details.open=true;fireEvent(details,new Event('toggle'));
   const table=within(screen.getByRole('region',{name:text.preview}));
   await table.findByText(text.previewKinds.no_preview);
   expect(table.getAllByText('Fake holding').length).toBeGreaterThan(0);
@@ -74,15 +74,14 @@ it('groups unchanged previews and preserves other reasons and warnings',async()=
     {...payload.previews[0],allocation_display:[],reason:'Mock data unavailable'},
   ]}));
   render(<Page/>);await screen.findByText(payload.caption);
-  const details=screen.getByText(text.preview).closest('details')!;details.open=true;
   const table=within(screen.getByRole('region',{name:text.preview}));
   expect(table.queryByRole('table')).toBeNull();
   expect(table.getByText('1 unchanged')).toBeTruthy();
   for(const label of ['Gold · Buy and hold · GLD (USD)',text.securityNumber+' 1147875',text.previewKinds.always_held,text.previewKinds.daily_signals,'Mock data unavailable']) expect(table.getByText(label)).toBeTruthy();
   expect(table.queryByText(/100%/)).toBeNull();
-  expect(details.textContent).not.toContain('Provisional only');
+  expect(table.queryByText(/Provisional only/)).toBeNull();
   expect(table.queryByText('Provisional', {exact: true})).toBeNull();
-  expect(details.textContent).toContain(payload.preview_caption);
+  expect(table.getByText(payload.preview_caption)).toBeTruthy();
 });
 it('shows previous and projected tickers only for a changed preview and preserves its actual data date', async () => {
   const holding=(name:string)=>({name,security_number:null,weight_text:null});
@@ -99,8 +98,6 @@ it('shows previous and projected tickers only for a changed preview and preserve
   expect(confirmed.getByText('CBU0 · 50%')).toBeTruthy();
   expect(confirmed.getByText('SXLK · 50%')).toBeTruthy();
   const preview=within(screen.getByRole('region',{name:text.preview}));
-  const details=preview.getByText(text.preview).closest('details')!;
-  details.open=true;fireEvent(details,new Event('toggle'));
   expect((await preview.findAllByText('SXLE')).some(node=>node.closest('strong') && !node.closest('details:not([open])'))).toBe(true);
   expect(preview.getByText('SXLK')).toBeTruthy();
   expect(preview.getByText(text.possibleChange)).toBeTruthy();
@@ -134,7 +131,7 @@ it('shows the unchanged history component below Sleeve signals, only for default
   expect(table.querySelectorAll('tbody tr')).toHaveLength(2);
   for(const value of ['FAKE_GOLD','FAKE_BONDS','Mock gold source','Mock bond source','18 Nov 2004','26 Jul 2002','Adjusted mock close','Mock total-return NAV'])
     expect(table.textContent).toContain(value);
-  expect(mock.response).toHaveBeenCalledTimes(1); // Opening history never requests a preview or changes signals.
+  expect(mock.response.mock.calls.map(([path])=>path)).toEqual(["/api/today?preview=false","/api/today?preview=true"]); // Opening history never fetches more data.
   expect(screen.getByText(text.actions.unchanged)).toBeTruthy();
   expect(screen.getByRole('link',{name:text.noHoldings})).toHaveProperty('href',expect.stringContaining('/rebalance-holdings'));
   expect(within(screen.getByRole('region',{name:text.sleeveSignals})).getAllByText('Fake holding').some(node=>node.closest('strong'))).toBe(true);
@@ -230,7 +227,7 @@ it("renders server-formatted actions and keeps the complete comparison and previ
     .toEqual(["Fund", "Security No.", "Target %", "Now %", "Gap (ILS)", "Price date"]);
   expect(within(fullTable).getAllByRole("row")).toHaveLength(4);
   expect(within(fullTable).getByText("Below threshold")).toBeTruthy();
-  expect(screen.getByText(text.preview).closest("details")).toHaveProperty("open", false);
+  expect(screen.getByRole("heading",{name:text.preview}).closest("details")).toBeNull();
   expect(screen.getByText(text.actions.unchanged)).toBeTruthy();
   expect(screen.getAllByRole("button").map(button => button.textContent)).toEqual([text.refresh,text.refresh]);
   expect(mock.response).toHaveBeenCalledWith("/api/today?preview=false");
@@ -252,15 +249,15 @@ it("links to Holdings when the account has no holdings", async () => {
   expect(screen.queryByRole("table", { name: text.whatToDo })).toBeNull();
 });
 
-it("loads provisional preview only on opening and keeps action before the merged sleeve table",async()=>{
+it("shows the preview immediately without a dropdown and preserves card order",async()=>{
   mock.response.mockImplementation(async()=>json(payload));render(<Page/>);await screen.findByText(payload.caption);
   const confirmed=screen.getByRole('region',{name:text.sleeveSignals}), preview=screen.getByRole('region',{name:text.preview}), performance=screen.getByRole('region',{name:'My performance'});
   expect(confirmed.compareDocumentPosition(preview)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(preview.compareDocumentPosition(performance)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(mock.response).toHaveBeenCalledTimes(1);
-  const details=screen.getByText(text.preview).closest("details")!;details.open=true;fireEvent(details,new Event("toggle"));
+  expect(within(preview).getByRole("heading",{name:text.preview}).closest("details")).toBeNull();
+  expect(within(preview).getByRole("button",{name:text.refreshPreview})).toBeTruthy();
   await waitFor(()=>expect(mock.response).toHaveBeenCalledWith("/api/today?preview=true"));
-  await screen.findByText(text.priceThrough+": 16 Oct 2026");
+  expect(await within(preview).findByText(payload.preview_caption)).toBeTruthy();
 });
 
 it("fetches only on load and explicit Refresh and prevents concurrent refreshes", async () => {
@@ -268,17 +265,16 @@ it("fetches only on load and explicit Refresh and prevents concurrent refreshes"
   const resolves:((value:Response)=>void)[]=[];
   mock.response.mockImplementation(() => new Promise<Response>(done => { resolves.push(done); }));
   fireEvent.click(screen.getByRole("button",{name:text.refresh})); fireEvent.click(screen.getByRole("button",{name:text.refresh}));
-  await waitFor(()=>expect(mock.response).toHaveBeenCalledTimes(3));
+  await waitFor(()=>expect(mock.response).toHaveBeenCalledTimes(4));
   expect(screen.getByText(payload.caption)).toBeTruthy();
   for(const resolve of resolves)resolve(json(payload));
   await waitFor(()=>expect(screen.getByRole("button",{name:text.refresh})).toHaveProperty("disabled",false));
-  expect(mock.response.mock.calls.map(args=>args[0])).toEqual(["/api/today?preview=false","/api/today?preview=false&live=true","/api/today?preview=true&live=true"]);
+  expect(mock.response.mock.calls.map(args=>args[0])).toEqual(["/api/today?preview=false","/api/today?preview=true","/api/today?preview=false&live=true","/api/today?preview=true&live=true"]);
 });
 
-it('keeps a live Refresh live when its preview is subsequently opened',async()=>{
+it('requests fresh preview data when the main Refresh is clicked',async()=>{
   mock.response.mockImplementation(async()=>json(payload));render(<Page/>);await screen.findByText(payload.caption);
   fireEvent.click(screen.getByRole("button",{name:text.refresh}));await screen.findByText(payload.caption);
-  const details=screen.getByText(text.preview).closest('details')!;details.open=true;fireEvent(details,new Event('toggle'));
   await waitFor(()=>expect(mock.response).toHaveBeenCalledWith('/api/today?preview=true&live=true'));
 });
 
@@ -416,7 +412,7 @@ it("Refresh fetches live and replaces the saved result and original load time", 
   await waitFor(()=>expect(screen.getByRole("button",{name:text.refresh})).toHaveProperty("disabled",false));
   fireEvent.click(screen.getByRole("button",{name:text.refresh}));
   await screen.findByText(next.caption);
-  expect(mock.response.mock.calls.map(args=>args[0])).toEqual(["/api/today?preview=false&live=true","/api/today?preview=true&live=true"]);
+  expect(mock.response.mock.calls.map(args=>args[0])).toEqual(["/api/today?preview=true","/api/today?preview=false&live=true","/api/today?preview=true&live=true"]);
   const snapshot=JSON.parse(window.localStorage.getItem(todayStorageKey("user-a"))!);
   expect(snapshot.result).toEqual(next);
   expect(snapshot.loadedAt).not.toBe("2020-01-01T11:40:00.000Z");
@@ -546,7 +542,7 @@ it.each(['http','connection','invalid'])('names a %s portfolio-check failure and
   fireEvent.click(screen.getByRole('button',{name:text.refresh}));
   const reason=kind==='http' ? httpMessage(500) : kind==='connection' ? text.requestErrors['0'] : text.portfolioInvalid;
   await screen.findByText(text.portfolioFailure.replace('{reason}',reason));
-  expect(mock.response).not.toHaveBeenCalled();
+  expect(mock.response.mock.calls.map(([path])=>path)).toEqual(["/api/today?preview=true"]);
   expect(screen.getByText(payload.caption)).toBeTruthy();
   expect(localStorage.getItem(key)).toBe(saved);
 });
@@ -577,12 +573,13 @@ it("loads Strategy Health after displaying the saved result without reloading To
   stored({...payload,signals:[{...payload.signals[0],label:"Century Momentum Move to Cash"}]});
   mock.response.mockImplementation(async(path:string)=>{
     expect(screen.getByText(payload.caption)).toBeTruthy();
+    if(path==="/api/today?preview=true")return json({...payload,signals:[{...payload.signals[0],label:"Century Momentum Move to Cash"}],previews:[{...payload.previews[0],label:"Century Momentum Move to Cash"}]});
     expect(path).toBe("/api/strategy-health");
     return json({reports:[],checks:{findings:[],proxies:[]}});
   });
   render(signedPage());
-  await waitFor(()=>expect(mock.response).toHaveBeenCalledTimes(1));
-  expect(mock.response.mock.calls[0][0]).toBe("/api/strategy-health");
+  await waitFor(()=>expect(mock.response).toHaveBeenCalledTimes(2));
+  expect(mock.response.mock.calls.map(([path])=>path).sort()).toEqual(["/api/strategy-health","/api/today?preview=true"]);
 });
 
 const healthResult = (summary="Complete saved health") => {
@@ -595,11 +592,10 @@ const resultRecords = () => Object.keys(localStorage).filter(k=>k.endsWith(":tod
 async function seedAllResults() {
   mock.response.mockImplementation(async(path:string)=>json(path==="/api/strategy-health" ? healthResult() : completePortfolio));
   const mounted=render(signedPage());await screen.findByText(completePortfolio.caption);
-  const details=screen.getByText(text.preview).closest('details')!;details.open=true;fireEvent(details,new Event('toggle'));
   await waitFor(()=>expect(resultRecords()).toHaveLength(3));
   mounted.unmount();mock.response.mockClear();
   for(const key of resultRecords()) {
-    const value=JSON.parse(localStorage.getItem(key)!);value.loadedAt="2020-01-01T11:40:00.000Z";localStorage.setItem(key,JSON.stringify(value));
+    const value=JSON.parse(localStorage.getItem(key)!);value.loadedAt=savedTestStamp;localStorage.setItem(key,JSON.stringify(value));
   }
 }
 
@@ -608,7 +604,6 @@ it("reopens all three complete results with their own times and no calculation r
   render(signedPage());
   expect(screen.getByText(completePortfolio.caption)).toBeTruthy();
   expect(screen.getByText('Complete saved health')).toBeTruthy();
-  const details=screen.getByText(text.preview).closest('details')!;details.open=true;fireEvent(details,new Event('toggle'));
   await waitFor(()=>expect(screen.getByRole('button',{name:text.refresh})).toHaveProperty('disabled',false));
   expect(screen.getAllByText(/Loaded 01 Jan 2020, 11:40/)).toHaveLength(2);
   expect(screen.getByText(/Previous preview loaded 01 Jan 2020, 11:40/)).toBeTruthy();
@@ -624,7 +619,6 @@ it("refreshes Health and preview separately, then the main Refresh replaces all 
   await screen.findByText('Health refreshed alone');
   expect(mock.response.mock.calls.map(args=>args[0])).toEqual(['/api/strategy-health']);
   for(const [key,value] of original)if(!key.includes(':health:'))expect(localStorage.getItem(key)).toBe(value);
-  const details=screen.getByText(text.preview).closest('details')!;details.open=true;fireEvent(details,new Event('toggle'));
   fireEvent.click(screen.getByRole('button',{name:text.refreshPreview}));
   await screen.findByText('Preview refreshed alone');
   expect(screen.getByText(completePortfolio.caption)).toBeTruthy();
@@ -642,7 +636,6 @@ it.each(['http','partial'])('failed %s refreshes keep all three saved results an
   render(signedPage());await waitFor(()=>expect(screen.getByRole('button',{name:text.refresh})).toHaveProperty('disabled',false));
   mock.response.mockImplementation(async(path:string)=>kind==='http' ? json({},502) : json(path==='/api/strategy-health' ? {reports:[],checks:{findings:[],proxies:[]}} : {...completePortfolio,monthly_action:'unavailable',previews:[]}));
   fireEvent.click(screen.getByRole('button',{name:text.refresh}));
-  const details=screen.getByText(text.preview).closest('details')!;details.open=true;fireEvent(details,new Event('toggle'));
   if(kind==='http') await waitFor(()=>expect(screen.getAllByText(httpMessage(502))).toHaveLength(2));
   else await screen.findByText(text.previewRefreshFailed);
   expect(screen.getByText(text.refreshFailed)).toBeTruthy(); // Health retains its own failure notice.
@@ -657,8 +650,6 @@ it('refreshes previews independently and isolates unavailable sleeves', async ()
   await seedAllResults();
   render(signedPage());
   const region = within(screen.getByRole('region', {name:'Next month preview'}));
-  const details = region.getByText('Next month preview').closest('details')!;
-  details.open=true;fireEvent(details,new Event('toggle'));
   const officialMissing = 'No strategy decisions exist yet; at least 12 prior monthly observations are required.';
   const previewMissing = 'Required preview price not published';
   const missing = {...completePortfolio.signals[0],status_code:'unavailable',status:officialMissing,holding_display:[]};
@@ -695,7 +686,6 @@ it('clears all old sections when the saved default portfolio changes elsewhere',
 it.each(['health','preview'])('main Refresh queues an update when the %s section is already refreshing',async section=>{
   await seedAllResults();render(signedPage());
   await waitFor(()=>expect(screen.getByRole('button',{name:text.refresh})).toHaveProperty('disabled',false));
-  const details=screen.getByText(text.preview).closest('details')!;details.open=true;fireEvent(details,new Event('toggle'));
   let finish!:(value:Response)=>void;let focusedCalls=0;
   mock.response.mockImplementation(async(path:string)=>{
     const focused=section==='health' ? path==='/api/strategy-health' : path.includes('preview=true');

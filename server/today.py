@@ -14,6 +14,7 @@ from haa.rebalance_holdings import (combined_targets, companion_anchor_map, slee
                                     rebalance_targets, number)
 from haa.signals import month_to_date_snapshot, latest_preview_signal
 from haa.strategies.gold_cross_asset import GoldCrossAsset
+from haa.strategies.inflation_compass_steady import InflationCompassBase
 from . import signals as signals_page
 from .cache import ResultCache, data_version, digest
 from .signals_presentation import display_allocation
@@ -76,7 +77,12 @@ def preview_for(model_label, all_prices, clock=None):
         return {"decision": decision, "weights": dict(decision["target_weights"]), "price_as_of": status.price_as_of}, None
     if getattr(model, "execution_market", None):
         return None, "This sleeve uses completed months only."
-    return next_portfolio_preview(model_label)
+    preview, reason = next_portfolio_preview(model_label)
+    if (preview is None and model is not None and issubclass(model, InflationCompassBase)
+            and reason == "No preview is available: insufficient valid history."
+            and all_prices["T5YIE"].dropna().empty):
+        return None, "Could not load the five-year inflation expectations data (T5YIE) from the St. Louis Fed."
+    return preview, reason
 
 
 class Unavailable(Exception):
